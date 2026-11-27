@@ -17,6 +17,7 @@ use (
 	./obs
 	./paging
 	./profile
+	./redirect
 	./search
 	./sitemap
 	./timeline
