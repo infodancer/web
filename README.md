@@ -26,6 +26,7 @@ builds each module independently against its own `go.mod`.
 | [timeline](timeline/) | `github.com/infodancer/web/timeline` | Postgres | Interactive multi-category event timelines over extended timeframes. |
 | [profile](profile/) | `github.com/infodancer/web/profile` | Postgres | Public persona: handle, display name, bio, avatar, embeddable card. |
 | [apitoken](apitoken/) | `github.com/infodancer/web/apitoken` | Postgres | Personal access tokens: scoped, revocable bearer tokens so tools can call a site's API as a user. |
+| [redirect](redirect/) | `github.com/infodancer/web/redirect` | Postgres | Pages that moved: record old path -> new path, look it up before a 404. Same-site paths only, chains collapsed. |
 | [paging](paging/) | `github.com/infodancer/web/paging` | — | Offset-pagination primitives shared by the components (data-layer half of ui's Pager). |
 | [httpsec](httpsec/) | `github.com/infodancer/web/httpsec` | — | Host-side HTTP hardening: security headers with a strict default CSP, same-origin CSRF guard, body limit, server timeouts and graceful shutdown. |
 | [integration](integration/) | `github.com/infodancer/web/integration` | Postgres | Cross-component tests against one shared database. |
