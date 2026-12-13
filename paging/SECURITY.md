@@ -28,6 +28,11 @@ times, but I will take credible reports seriously.
 - **The over-fetch contract:** any input that makes `Paginate` return
   the sentinel row to the caller (a cross-page data leak) or miscompute
   `HasNext`/`HasPrev`.
+- **`Page.LinkHeader`:** a request URL that makes the returned value
+  carry a line break, a target that escapes its angle brackets, or a link
+  the request did not ask for (header injection through the query).
+- **`ParseSort`:** any request that makes it return a key other than one
+  the host passed in or the default's.
 
 ## Out of scope
 

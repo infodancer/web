@@ -1,9 +1,13 @@
 package paging_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 
 	"github.com/infodancer/web/paging"
@@ -120,4 +124,123 @@ func ExamplePaginate() {
 		})
 	fmt.Println(page.Items, page.HasNext)
 	// Output: [a b] true
+}
+
+func TestPage_JSONShape(t *testing.T) {
+	page, err := paging.Paginate(paging.Params{Offset: 2, PageSize: 2}, fetcher(5, nil))
+	require.NoError(t, err)
+	b, err := json.Marshal(page)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"items":[2,3],"offset":2,"page_size":2,"has_prev":true,"has_next":true}`, string(b))
+}
+
+// A page with no rows encodes its items as an empty array. A client iterating
+// the field should not have to handle null as a third case.
+func TestPage_JSONEmptyItemsIsAnArray(t *testing.T) {
+	page, err := paging.Paginate(paging.Params{Offset: 40, PageSize: 2}, func(limit, offset int) ([]int, error) {
+		return nil, nil
+	})
+	require.NoError(t, err)
+	require.NotNil(t, page.Items)
+	b, err := json.Marshal(page)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"items":[],"offset":40,"page_size":2,"has_prev":true,"has_next":false}`, string(b))
+}
+
+func TestPage_LinkHeader(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		target string
+		params paging.Params
+		rows   int
+		want   string
+	}{
+		{"first page of several", "/v1/things?size=2", paging.Params{PageSize: 2}, 5,
+			`</v1/things?offset=2&size=2>; rel="next"`},
+		{"middle page", "/v1/things?offset=2&size=2", paging.Params{Offset: 2, PageSize: 2}, 5,
+			`</v1/things?size=2>; rel="prev", </v1/things?offset=4&size=2>; rel="next"`},
+		{"last page", "/v1/things?offset=4&size=2", paging.Params{Offset: 4, PageSize: 2}, 5,
+			`</v1/things?offset=2&size=2>; rel="prev"`},
+		{"only page", "/v1/things?size=10", paging.Params{PageSize: 10}, 5, ""},
+		{"prev never goes below zero", "/v1/things?offset=1&size=2", paging.Params{Offset: 1, PageSize: 2}, 5,
+			`</v1/things?size=2>; rel="prev", </v1/things?offset=3&size=2>; rel="next"`},
+		{"other parameters are kept", "/v1/things?sort=name&dir=desc&kind=a&kind=b&offset=2&size=2", paging.Params{Offset: 2, PageSize: 2}, 5,
+			`</v1/things?dir=desc&kind=a&kind=b&size=2&sort=name>; rel="prev", </v1/things?dir=desc&kind=a&kind=b&offset=4&size=2&sort=name>; rel="next"`},
+		// The link carries the size that was applied, not the one asked for.
+		{"clamped size is written back", "/v1/things?size=9999", paging.Params{PageSize: 2}, 5,
+			`</v1/things?offset=2&size=2>; rel="next"`},
+		// A fixed-size page has no ?size= and its links do not grow one.
+		{"no size parameter is added", "/things/?offset=2", paging.Params{Offset: 2, PageSize: 2}, 5,
+			`</things/>; rel="prev", </things/?offset=4>; rel="next"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			page, err := paging.Paginate(tc.params, fetcher(tc.rows, nil))
+			require.NoError(t, err)
+			r := httptest.NewRequest("GET", tc.target, nil)
+			require.Equal(t, tc.want, page.LinkHeader(r.URL))
+		})
+	}
+}
+
+// Whatever arrives in the query, the header value stays one line with its
+// targets inside their angle brackets.
+func TestPage_LinkHeaderEscapesTheQuery(t *testing.T) {
+	page, err := paging.Paginate(paging.Params{PageSize: 2}, fetcher(5, nil))
+	require.NoError(t, err)
+	u, err := url.Parse("/v1/things?size=2&q=" + url.QueryEscape("a>; rel=\"next\"\r\nX-Injected: 1, <b"))
+	require.NoError(t, err)
+	got := page.LinkHeader(u)
+	require.NotContains(t, got, "\r")
+	require.NotContains(t, got, "\n")
+	require.Equal(t, 1, strings.Count(got, "<"))
+	require.Equal(t, 1, strings.Count(got, ">"))
+	require.True(t, strings.HasSuffix(got, `>; rel="next"`))
+}
+
+// A Page built by hand at the top of the int range must not wrap its next link
+// round to the first page.
+func TestPage_LinkHeaderDoesNotWrap(t *testing.T) {
+	page := paging.Page[int]{Offset: math.MaxInt - 1, PageSize: 2, HasPrev: true, HasNext: true}
+	r := httptest.NewRequest("GET", "/v1/things?size=2", nil)
+	got := page.LinkHeader(r.URL)
+	require.NotContains(t, got, `rel="next"`)
+	require.Contains(t, got, `rel="prev"`)
+}
+
+func TestParseSort(t *testing.T) {
+	def := paging.Sort{Key: "created", Desc: true}
+	keys := []string{"created", "name"}
+	for _, tc := range []struct {
+		name, query string
+		want        paging.Sort
+		wantErr     bool
+	}{
+		{"nothing asked gives the default", "", def, false},
+		{"key alone sorts ascending", "sort=name", paging.Sort{Key: "name"}, false},
+		{"key and direction", "sort=name&dir=desc", paging.Sort{Key: "name", Desc: true}, false},
+		{"explicit ascending", "sort=created&dir=asc", paging.Sort{Key: "created"}, false},
+		{"direction alone applies to the default key", "dir=asc", paging.Sort{Key: "created"}, false},
+		{"unknown key", "sort=password", def, true},
+		{"key is matched exactly", "sort=Name", def, true},
+		{"key carrying SQL", "sort=name%3B+DROP+TABLE+t", def, true},
+		{"unknown direction", "sort=name&dir=down", def, true},
+		{"direction is matched exactly", "sort=name&dir=DESC", def, true},
+		{"empty key is not a key", "sort=&dir=desc", def, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest("GET", "/?"+tc.query, nil)
+			got, err := paging.ParseSort(r, def, keys...)
+			require.Equal(t, tc.want, got)
+			if tc.wantErr {
+				require.ErrorIs(t, err, paging.ErrInvalidSort)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+func TestSort_Dir(t *testing.T) {
+	require.Equal(t, "asc", paging.Sort{Key: "name"}.Dir())
+	require.Equal(t, "desc", paging.Sort{Key: "name", Desc: true}.Dir())
 }
