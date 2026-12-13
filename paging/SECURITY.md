@@ -2,15 +2,16 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a vulnerability. Email
-matthewjayhunter@gmail.com with the subject line
-`[paging security] <short description>`. Use PGP if you'd like -- keys on
-keys.openpgp.org under that address. Public issues are fine for bugs with
-no security impact.
+Report a vulnerability through GitHub's [private vulnerability
+reporting](https://github.com/infodancer/web/security/advisories/new), and
+name the module (`paging`) in the report. Please do not open a public issue
+for one. If you cannot use GitHub, email matthewjayhunter@gmail.com with
+the subject line `[paging security] <short description>`. Use PGP if you'd
+like -- keys on keys.openpgp.org under that address. Public issues are
+fine for bugs with no security impact.
 
 > paging lives in the [infodancer/web](https://github.com/infodancer/web)
-> monorepo, which is public. GitHub's private vulnerability reporting is
-> not enabled on it, so email is the only private channel.
+> monorepo, so the report form is the monorepo's.
 
 I'll acknowledge within a few days and aim to ship a fix within two
 weeks for confirmed issues. This is a personal project maintained on
