@@ -2,17 +2,16 @@
 
 ## Reporting a vulnerability
 
-This repository is currently private. If you have access to it and have
-found a vulnerability, email matthewjayhunter@gmail.com with the subject
-line `[redirect security] <short description>`. Use PGP if you'd like --
-keys on keys.openpgp.org under that address.
+Report a vulnerability through GitHub's [private vulnerability
+reporting](https://github.com/infodancer/web/security/advisories/new), and
+name the module (`redirect`) in the report. Please do not open a public issue
+for one. If you cannot use GitHub, email matthewjayhunter@gmail.com with
+the subject line `[redirect security] <short description>`. Use PGP if you'd
+like -- keys on keys.openpgp.org under that address. Public issues are
+fine for bugs with no security impact.
 
 > redirect lives in the [infodancer/web](https://github.com/infodancer/web)
-> monorepo. If that repository later becomes public, this section will be
-> updated to lead with GitHub's [private vulnerability reporting][gh-pvr]
-> with email as a fallback.
-
-[gh-pvr]: https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability
+> monorepo, so the report form is the monorepo's.
 
 I'll acknowledge within a few days and aim to ship a fix within two
 weeks for confirmed issues. This is a personal project maintained on
