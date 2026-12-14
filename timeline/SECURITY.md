@@ -44,12 +44,12 @@ times, but I will take credible reports seriously.
   Authentication itself, session security, and the correctness of the
   host's admin determination are the host's responsibility.
 - Vulnerabilities in upstream dependencies (`pgx`, `goose`, `sqlc`,
-  `htmx`, `cuelang`, `infodancer/ui`) — please report those to their
+  `htmx`, `cuelang`, `infodancer/ui`) -- please report those to their
   respective upstreams. I track CVE advisories and will bump dependencies.
 - Misconfiguration in the operator's deployment (publicly exposed
   Postgres, missing TLS, missing reverse-proxy authentication).
 - Denial-of-service through legitimate but expensive queries on
-  large datasets (search across 15k events, etc.) — performance is
+  large datasets (search across 15k events, etc.) -- performance is
   tracked as functional bug reports, not security issues.
 - Privacy implications of operating a public timeline that includes
   personal data about real people. The application has no opinions
