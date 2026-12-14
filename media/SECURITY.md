@@ -1,4 +1,4 @@
-# Security Policy — media module
+# Security Policy -- media module
 
 ## Reporting
 
@@ -19,8 +19,8 @@ contained.
 
 - **Re-encode is the guarantee.** Every accepted image is decoded and
   re-encoded to a canonical raster. This strips EXIF (including GPS), discards
-  any leading/trailing bytes, and neutralizes polyglots — a file that is both a
-  valid image and valid HTML/JS does not survive a decode→encode round trip.
+  any leading/trailing bytes, and neutralizes polyglots -- a file that is both a
+  valid image and valid HTML/JS does not survive a decode->encode round trip.
 
 - **SVG is rejected.** It is XML, not a raster format, so it fails the decode
   gate. There is no safe-by-construction SVG; a sanitized-SVG path is a
@@ -28,7 +28,7 @@ contained.
 
 - **Decompression bombs are refused before allocation.** Dimensions are read
   from the header (`image.DecodeConfig`) and checked against a `MaxPixels` cap
-  *before* a full decode, so a tiny file declaring 50000×50000 is rejected
+  *before* a full decode, so a tiny file declaring 50000x50000 is rejected
   without ever being decoded into memory. Upload size is independently capped.
 
 - **Serving is locked down.** Bytes are served with the stored `Content-Type`,
@@ -40,7 +40,7 @@ contained.
   (`Config.Category`) is fixed per handler and never read from client input, so
   a client cannot direct bytes into another bucket. An upload is always tied to
   an owning record the user may write to: `Config.Authorize` returns that
-  record's id and the permission decision, and `ok=false` rejects the upload —
+  record's id and the permission decision, and `ok=false` rejects the upload --
   there are no free-floating uploads. The category and subject are opaque
   host-defined strings (`ValidCategory` constrains the category to a safe path
   segment), never foreign keys into a host table.

@@ -5,7 +5,7 @@
 Report privately via [GitHub's private vulnerability reporting][gh-pvr]
 for this repository. As a fallback, you can email
 matthewjayhunter@gmail.com with the subject line `[newsletter security]
-<short description>`. Use PGP if you'd like — keys on keys.openpgp.org
+<short description>`. Use PGP if you'd like -- keys on keys.openpgp.org
 under that address.
 
 [gh-pvr]: https://github.com/infodancer/web/newsletter/security/advisories/new
@@ -29,7 +29,7 @@ times, but I will take credible reports seriously.
 
 - Issues that require an attacker to already have shell or database
   access on the host.
-- Vulnerabilities in upstream dependencies — please report those to the
+- Vulnerabilities in upstream dependencies -- please report those to the
   upstream project. I will track and update once fixes are available.
 - Misconfiguration by the consuming application (e.g., exposed API
   keys, missing reverse-proxy hardening, public database).
