@@ -6,7 +6,7 @@
 
 ## Problem
 
-`CLAUDE.md` describes the event `article` field as Markdown, but the templates render it as plain text. Both `event_detail.html` and `event_inline.html` use `{{.Event.Article}}`, which goes through Go's `html/template` auto-escape and emits the raw source — including `**bold**`, `## headings`, `> blockquotes`, list bullets, and link syntax — verbatim. Authors writing Markdown see their formatting eaten.
+`AGENTS.md` describes the event `article` field as Markdown, but the templates render it as plain text. Both `event_detail.html` and `event_inline.html` use `{{.Event.Article}}`, which goes through Go's `html/template` auto-escape and emits the raw source — including `**bold**`, `## headings`, `> blockquotes`, list bullets, and link syntax — verbatim. Authors writing Markdown see their formatting eaten.
 
 ## Proposal
 

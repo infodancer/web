@@ -1,4 +1,4 @@
-# CLAUDE.md
+# AGENTS.md
 
 Guidance for Claude Code sessions in `github.com/infodancer/web/blog`.
 

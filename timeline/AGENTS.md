@@ -1,4 +1,4 @@
-# CLAUDE.md — timeline
+# AGENTS.md — timeline
 
 Guidance for Claude Code working in the `timeline` module of `infodancer/web`.
 
