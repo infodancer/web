@@ -8,6 +8,12 @@ import (
 	"time"
 )
 
+type NotifyAdminCursors struct {
+	UserID     string
+	LastSeenAt time.Time
+	UpdatedAt  time.Time
+}
+
 type NotifyAdminReadCursor struct {
 	Issuer     string
 	Subject    string
@@ -30,14 +36,17 @@ type NotifyEvents struct {
 	Payload        []byte
 	CreatedAt      time.Time
 	Link           string
+	ActorUserID    *string
+	SubjectUserID  *string
 }
 
 type NotifyUserNotifications struct {
 	ID               int64
 	EventID          int64
-	RecipientIssuer  string
-	RecipientSubject string
+	RecipientIssuer  *string
+	RecipientSubject *string
 	ReadAt           *time.Time
 	DismissedAt      *time.Time
 	CreatedAt        time.Time
+	UserID           *string
 }

@@ -30,6 +30,18 @@ func (q *Queries) ClaimHandle(ctx context.Context, arg ClaimHandleParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const deleteProfile = `-- name: DeleteProfile :execrows
+DELETE FROM profile_profiles WHERE user_key = $1
+`
+
+func (q *Queries) DeleteProfile(ctx context.Context, userKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteProfile, userKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getProfile = `-- name: GetProfile :one
 SELECT user_key, handle, display_name, bio_md, avatar_url, links, created_at, updated_at, is_public FROM profile_profiles WHERE user_key = $1
 `

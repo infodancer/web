@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/notify"
 	"github.com/infodancer/web/notify/admin"
 )
@@ -28,21 +29,21 @@ func (f *fakeStore) AdminFeed(_ context.Context, flt notify.Filter) ([]notify.Ev
 	return f.feed, f.feedErr
 }
 
-func (f *fakeStore) AdminUnreadCount(context.Context, notify.Identity) (int, error) {
+func (f *fakeStore) AdminUnreadCount(context.Context, account.UserID) (int, error) {
 	return f.unread, nil
 }
 
-func (f *fakeStore) AdminMarkSeen(_ context.Context, _ notify.Identity, upTo time.Time) error {
+func (f *fakeStore) AdminMarkSeen(_ context.Context, _ account.UserID, upTo time.Time) error {
 	f.markCalls++
 	f.markedUpTo = upTo
 	return nil
 }
 
-func allow(*http.Request) (notify.Identity, bool) {
-	return notify.Identity{Issuer: "iss", Subject: "admin-1", Label: "a@x"}, true
+func allow(*http.Request) (account.UserID, bool) {
+	return "admin-1", true
 }
 
-func deny(*http.Request) (notify.Identity, bool) { return notify.Identity{}, false }
+func deny(*http.Request) (account.UserID, bool) { return "", false }
 
 func newHandler(t *testing.T, store admin.Store, resolver admin.ResolverFunc) http.Handler {
 	t.Helper()

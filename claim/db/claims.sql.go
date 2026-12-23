@@ -92,6 +92,30 @@ func (q *Queries) CreateInvitation(ctx context.Context, arg CreateInvitationPara
 	return i, err
 }
 
+const forgetUser = `-- name: ForgetUser :execrows
+UPDATE claim_invitations
+SET created_by    = CASE WHEN created_by  = $1::text THEN '' ELSE created_by END,
+    invited_email = CASE WHEN consumed_by = $1::text THEN $2::text ELSE invited_email END,
+    consumed_by   = CASE WHEN consumed_by = $1::text THEN $2::text ELSE consumed_by END
+WHERE $1::text IN (created_by, consumed_by)
+`
+
+type ForgetUserParams struct {
+	UserID      string `json:"user_id"`
+	Placeholder string `json:"placeholder"`
+}
+
+// The host's account-deletion hook. The record of what was claimed and when
+// stays; who did it does not. invited_email goes too when the user accepted the
+// invitation, because then it was their address. Both columns must be non-empty.
+func (q *Queries) ForgetUser(ctx context.Context, arg ForgetUserParams) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetUser, arg.UserID, arg.Placeholder)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getInvitationByTokenHash = `-- name: GetInvitationByTokenHash :one
 SELECT id, entity_type, entity_ref, invited_email, token_hash, created_by, created_at, expires_at, consumed_at, consumed_by, revoked_at FROM claim_invitations WHERE token_hash = $1
 `

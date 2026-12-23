@@ -340,10 +340,8 @@ func TestSubsiteDetail_CanonicalSlugRedirect(t *testing.T) {
 
 func mustHandlerUser(t *testing.T, st *store.Store, name string) store.FaqUsers {
 	t.Helper()
-	hash := make([]byte, 32)
-	copy(hash, name)
 	u, err := st.UpsertUser(context.Background(), store.UpsertUserParams{
-		SubHash: hash, DisplayName: name,
+		UserID: name, DisplayName: name,
 	})
 	require.NoError(t, err)
 	return u

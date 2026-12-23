@@ -37,7 +37,7 @@ First consumer: **osg** (`old-school-gamers/osg`).
    typed column, not a payload convention, because the renderer depends on it.
 
 4. **Opaque identity, no host foreign keys.** Actors and subjects are recorded
-   as `(issuer, subject)` strings with a point-in-time `label` cache — never a
+   as the host's user id (`account.UserID`) with a point-in-time `label` cache — never a
    foreign key into a host table. This keeps the schema self-contained.
 
 ## Schema (phase 1)
@@ -46,10 +46,10 @@ First consumer: **osg** (`old-school-gamers/osg`).
   the typed columns above, `payload JSONB`, `created_at` (DB clock). Indexed by
   `(audience, created_at DESC, id DESC)` for the feed, plus `type` and `source`.
   CHECK constraints pin `severity` and `audience` to their domains.
-- `notify_admin_read_cursor` — one row per admin identity (`issuer`, `subject`,
+- `notify_admin_cursors` — one row per admin (`user_id`,
   `last_seen_at`). Not one row per event.
 - `notify_user_notifications` — per-recipient delivery rows (added later, see
-  below). One row per (`event_id`, `recipient_issuer`, `recipient_subject`) with
+  below). One row per (`event_id`, `user_id`) with
   its own `read_at`/`dismissed_at`. A unique constraint makes fan-out
   idempotent; an event with no recipients writes nothing here.
 
@@ -73,7 +73,7 @@ different model — explicit `notify_user_notifications` rows with per-event
 An `Event` carries an optional `Recipients []Identity`. When non-empty, `Insert`
 writes the event row and one `notify_user_notifications` row per recipient
 **atomically in one transaction**, so a partial fan-out is never observed.
-Empty-subject recipients are dropped and duplicates collapsed before the write.
+Recipients with no user id are dropped and duplicates collapsed before the write.
 `Recipients` and `Audience` are orthogonal: an event may be user-targeted
 (`Recipients` set, `Audience='user'` so it stays out of the admin firehose),
 admin-visible, or both. The query side is `UserFeed` (newest-first, keyset over

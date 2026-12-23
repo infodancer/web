@@ -8,18 +8,18 @@ package faquser
 import (
 	"context"
 	"net/http"
+
+	"github.com/infodancer/web/account"
 )
 
 // User describes the authenticated subject for a request. The module never
 // runs an OIDC flow itself — the host application supplies a [UserResolver]
 // that produces this from whatever session mechanism it already runs.
 type User struct {
-	// Subject is the OIDC `sub` claim. Combined with Issuer to form the
-	// stable identity hash stored in faq_users.
-	Subject string
-
-	// Issuer is the OIDC `iss` claim.
-	Issuer string
+	// UserID is the host's own id for the user, normally the primary key of
+	// its users table as text. Required: posting with an empty or padded id is
+	// an error.
+	UserID account.UserID
 
 	// DisplayName is shown next to the user's posts.
 	DisplayName string

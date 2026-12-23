@@ -11,7 +11,7 @@ integration surface. Coding standards are in `CONVENTIONS.md`.
 
 ## Hard rules
 
-- **Identity is opaque.** Actors/subjects are `(issuer, subject)` strings with a
+- **Identity is opaque.** Actors/subjects are the host's user ids (`account.UserID`) with a
   point-in-time `label`. Never add a foreign key from a notify table into a host
   table — it would break the self-contained schema.
 - **The producer must never block or fail the host's request path.** The default

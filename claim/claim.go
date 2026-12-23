@@ -22,8 +22,8 @@
 // Every identifier crossing this boundary is a string the host chooses:
 // entity_type and entity_ref for the thing, created_by and consumed_by for the
 // people. The schema has no foreign keys outside its own tables, so it installs
-// into any host database and a deleted host user cannot erase the record of who
-// issued or accepted an invitation.
+// into any host database and a deleted host user does not erase the record that
+// an invitation was issued or accepted. [Deleter] clears who it was.
 //
 // # Tokens
 //

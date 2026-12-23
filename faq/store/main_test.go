@@ -2,7 +2,6 @@ package store_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"os"
 	"testing"
@@ -58,18 +57,11 @@ func freshStore(t *testing.T) *store.Store {
 	return store.NewStore(testPool)
 }
 
-// subHash returns the canonical 32-byte sub_hash for an issuer + subject pair.
-// Matches what the runtime middleware will compute when it sees a JWT.
-func subHash(issuer, subject string) []byte {
-	h := sha256.Sum256([]byte(issuer + ":" + subject))
-	return h[:]
-}
-
 // mustUser upserts a user and returns it. Convenience for tests.
 func mustUser(t *testing.T, s *store.Store, name string) store.FaqUsers {
 	t.Helper()
 	u, err := s.UpsertUser(context.Background(), store.UpsertUserParams{
-		SubHash:     subHash("https://test.example", name),
+		UserID:      name,
 		DisplayName: name,
 	})
 	require.NoError(t, err)

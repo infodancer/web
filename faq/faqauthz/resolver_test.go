@@ -9,13 +9,14 @@ import (
 	"testing"
 
 	"github.com/infodancer/authz"
+	"github.com/infodancer/web/account"
 )
 
 // memStore is an in-memory [authz.Store] for these unit tests. faq runs
 // on Postgres in production, so the resolver only needs *some* Store to
 // exercise — a real DB driver (sqlite) would pull a heavyweight,
 // Postgres-irrelevant dependency into the module just for tests. This
-// fake implements the same (issuer, subject, module, role) semantics
+// fake implements the same (user id, module, role) semantics
 // authz documents: Roles returns module-scoped plus global ("") grants,
 // deduplicated and sorted; Grant is idempotent.
 type memStore struct {
@@ -23,13 +24,13 @@ type memStore struct {
 	grants []authz.Grant
 }
 
-func (m *memStore) Roles(_ context.Context, issuer, subject, module string) ([]string, error) {
+func (m *memStore) Roles(_ context.Context, id account.UserID, module string) ([]string, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	seen := map[string]struct{}{}
 	var roles []string
 	for _, g := range m.grants {
-		if g.Issuer != issuer || g.Subject != subject {
+		if g.UserID != id {
 			continue
 		}
 		if g.Module != "" && g.Module != module {
@@ -49,7 +50,7 @@ func (m *memStore) Grant(_ context.Context, g authz.Grant) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, e := range m.grants {
-		if e.Issuer == g.Issuer && e.Subject == g.Subject && e.Module == g.Module && e.Role == g.Role {
+		if e.UserID == g.UserID && e.Module == g.Module && e.Role == g.Role {
 			return nil // idempotent re-grant
 		}
 	}
@@ -57,12 +58,12 @@ func (m *memStore) Grant(_ context.Context, g authz.Grant) error {
 	return nil
 }
 
-func (m *memStore) Revoke(_ context.Context, issuer, subject, module, role string) error {
+func (m *memStore) Revoke(_ context.Context, id account.UserID, module, role string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	kept := make([]authz.Grant, 0, len(m.grants))
 	for _, g := range m.grants {
-		if g.Issuer == issuer && g.Subject == subject && g.Module == module && g.Role == role {
+		if g.UserID == id && g.Module == module && g.Role == role {
 			continue
 		}
 		kept = append(kept, g)
@@ -78,7 +79,7 @@ func (m *memStore) Holders(_ context.Context, role string) ([]authz.Holding, boo
 	for _, g := range m.grants {
 		if g.Role == role {
 			hs = append(hs, authz.Holding{
-				Issuer: g.Issuer, Subject: g.Subject, Module: g.Module,
+				UserID: g.UserID, Module: g.Module,
 				Role: g.Role, GrantedBy: g.GrantedBy,
 			})
 		}
@@ -87,7 +88,7 @@ func (m *memStore) Holders(_ context.Context, role string) ([]authz.Holding, boo
 }
 
 func aliceID(*http.Request) (*authz.Identity, error) {
-	return &authz.Identity{Issuer: "iss", Subject: "alice", DisplayName: "Alice", Email: "a@example.com"}, nil
+	return &authz.Identity{UserID: "alice", DisplayName: "Alice", Email: "a@example.com"}, nil
 }
 
 func anonID(*http.Request) (*authz.Identity, error) { return nil, nil }
@@ -100,7 +101,7 @@ func newStore(t *testing.T) authz.Store {
 func grant(t *testing.T, st authz.Store, module, role string) {
 	t.Helper()
 	err := st.Grant(context.Background(), authz.Grant{
-		Issuer: "iss", Subject: "alice", Module: module, Role: role, GrantedBy: "test",
+		UserID: "alice", Module: module, Role: role, GrantedBy: "test",
 	})
 	if err != nil {
 		t.Fatalf("grant: %v", err)
@@ -120,7 +121,7 @@ func TestAdminViaModuleRole(t *testing.T) {
 	if u == nil || !u.Admin {
 		t.Fatalf("user = %+v, want non-nil with Admin=true", u)
 	}
-	if u.Subject != "alice" || u.DisplayName != "Alice" || u.Email != "a@example.com" {
+	if u.UserID != "alice" || u.DisplayName != "Alice" || u.Email != "a@example.com" {
 		t.Errorf("identity fields not threaded: %+v", u)
 	}
 }

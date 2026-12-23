@@ -219,6 +219,7 @@ type FaqUsers struct {
 	IsAdmin     bool
 	CreatedAt   pgtype.Timestamptz
 	LastSeenAt  pgtype.Timestamptz
+	UserID      *string
 }
 
 type FaqVotes struct {

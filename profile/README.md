@@ -97,3 +97,7 @@ Pages render through `infodancer/ui`'s `ui/document`. Supply
 without it the module renders a standalone default using
 `SiteName`/`HomeURL`. The module's structural CSS rides in `ExtraCSS` and
 hooks the ui `--app-*` variables.
+
+## Deleting a user
+
+`profile.Deleter` is one step of a [`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion). It deletes the user's profile and frees their handle. An uploaded avatar's image belongs to the media module and stays in the host's media stores.

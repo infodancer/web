@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/faq/faquser"
 	"github.com/infodancer/web/faq/internal/handler"
 	"github.com/infodancer/web/faq/store"
@@ -23,20 +24,19 @@ func (a authedResolver) Resolve(_ context.Context, _ *http.Request) (*faquser.Us
 	return a.user, nil
 }
 
-// adminUser / regularUser build a [*faquser.User] whose sub_hash matches
-// the one [seedQuestion] computes for the same name. The issuer is
-// "https://test" (no .example) to match list_test.go's seed helpers so a
+// adminUser / regularUser build a [*faquser.User] whose id matches the
+// one [seedQuestion] uses for the same name, so a
 // seeded question's author_user_id resolves to the same local row that
 // resolveLocalUser produces for the User.
 func adminUser(name string) *faquser.User {
 	return &faquser.User{
-		Issuer: "https://test", Subject: name, DisplayName: name, Admin: true,
+		UserID: account.UserID(name), DisplayName: name, Admin: true,
 	}
 }
 
 func regularUser(name string) *faquser.User {
 	return &faquser.User{
-		Issuer: "https://test", Subject: name, DisplayName: name,
+		UserID: account.UserID(name), DisplayName: name,
 	}
 }
 
@@ -177,7 +177,7 @@ func TestResolveLocalUserSyncsAdminFlag(t *testing.T) {
 	// User is promoted upstream — same subject, now Admin=true.
 	row2, err := handler.ExportResolveLocalUser(context.Background(), srv, adminUser("alice"))
 	require.NoError(t, err)
-	require.Equal(t, row.ID, row2.ID, "same sub_hash should map to same row")
+	require.Equal(t, row.ID, row2.ID, "same user id should map to same row")
 	require.True(t, row2.IsAdmin, "admin flag should sync")
 }
 
@@ -203,4 +203,15 @@ func TestDetailViewCanEditAuthor(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, handler.ExportCanEditAs(srv, eve, eveRow.ID, q.AuthorUserID, time.Now(), false),
 		"eve as non-author should fail the gate")
+}
+
+func TestResolveLocalUserRefusesInvalidID(t *testing.T) {
+	srv, _ := freshServer(t)
+	for _, bad := range []account.UserID{"", " alice"} {
+		_, err := handler.ExportResolveLocalUser(context.Background(), srv, &faquser.User{UserID: bad, DisplayName: "x"})
+		require.ErrorIs(t, err, account.ErrInvalidUserID)
+	}
+	var n int
+	require.NoError(t, testPool.QueryRow(context.Background(), `SELECT count(*) FROM faq_users`).Scan(&n))
+	require.Zero(t, n)
 }

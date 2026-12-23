@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/notify/db"
 )
 
@@ -57,13 +58,11 @@ func (s *Store) Insert(ctx context.Context, ev Event) (int64, error) {
 		Link:     ev.Link,
 	}
 	if ev.Actor != nil {
-		params.ActorIssuer = nullStr(ev.Actor.Issuer)
-		params.ActorSubject = nullStr(ev.Actor.Subject)
+		params.ActorUserID = nullStr(string(ev.Actor.UserID))
 		params.ActorLabel = nullStr(ev.Actor.Label)
 	}
 	if ev.Subject != nil {
-		params.SubjectIssuer = nullStr(ev.Subject.Issuer)
-		params.SubjectSubject = nullStr(ev.Subject.Subject)
+		params.SubjectUserID = nullStr(string(ev.Subject.UserID))
 	}
 
 	recipients := validRecipients(ev.Recipients)
@@ -88,9 +87,8 @@ func (s *Store) Insert(ctx context.Context, ev Event) (int64, error) {
 	}
 	for _, r := range recipients {
 		if err := qtx.InsertUserNotification(ctx, db.InsertUserNotificationParams{
-			EventID:          row.ID,
-			RecipientIssuer:  r.Issuer,
-			RecipientSubject: r.Subject,
+			EventID: row.ID,
+			UserID:  string(r.UserID),
 		}); err != nil {
 			return 0, fmt.Errorf("notify: insert user notification: %w", err)
 		}
@@ -101,24 +99,23 @@ func (s *Store) Insert(ctx context.Context, ev Event) (int64, error) {
 	return row.ID, nil
 }
 
-// validRecipients drops recipients with an empty Subject (an unaddressable row)
-// and deduplicates on (issuer, subject) so a caller that lists the same user
+// validRecipients drops recipients with no UserID (an unaddressable row)
+// and deduplicates on it so a caller that lists the same user
 // twice produces one delivery row without relying on the ON CONFLICT path.
 func validRecipients(in []Identity) []Identity {
 	if len(in) == 0 {
 		return nil
 	}
-	seen := make(map[[2]string]struct{}, len(in))
+	seen := make(map[account.UserID]struct{}, len(in))
 	out := make([]Identity, 0, len(in))
 	for _, r := range in {
-		if r.Subject == "" {
+		if r.UserID == "" {
 			continue
 		}
-		key := [2]string{r.Issuer, r.Subject}
-		if _, dup := seen[key]; dup {
+		if _, dup := seen[r.UserID]; dup {
 			continue
 		}
-		seen[key] = struct{}{}
+		seen[r.UserID] = struct{}{}
 		out = append(out, r)
 	}
 	return out
@@ -190,7 +187,7 @@ func (s *Store) AdminFeed(ctx context.Context, f Filter) ([]Event, error) {
 
 // AdminUnreadCount returns how many admin events are newer than the admin's
 // read cursor. An admin who has never marked anything seen counts everything.
-func (s *Store) AdminUnreadCount(ctx context.Context, id Identity) (int, error) {
+func (s *Store) AdminUnreadCount(ctx context.Context, id account.UserID) (int, error) {
 	cursor, err := s.adminCursor(ctx, id)
 	if err != nil {
 		return 0, err
@@ -205,14 +202,16 @@ func (s *Store) AdminUnreadCount(ctx context.Context, id Identity) (int, error) 
 // AdminMarkSeen advances the admin's read cursor to upTo. The advance is
 // monotonic: a stale request with an older instant cannot move the cursor
 // backwards. A zero upTo defaults to now so "mark all read" always advances.
-func (s *Store) AdminMarkSeen(ctx context.Context, id Identity, upTo time.Time) error {
+func (s *Store) AdminMarkSeen(ctx context.Context, id account.UserID, upTo time.Time) error {
+	if err := id.Validate(); err != nil {
+		return fmt.Errorf("notify: mark seen: %w", err)
+	}
 	if upTo.IsZero() {
 		upTo = time.Now()
 	}
 	err := s.q.AdminMarkSeen(ctx, db.AdminMarkSeenParams{
-		Issuer:  id.Issuer,
-		Subject: id.Subject,
-		UpTo:    upTo,
+		UserID: string(id),
+		UpTo:   upTo,
 	})
 	if err != nil {
 		return fmt.Errorf("notify: mark seen: %w", err)
@@ -238,7 +237,10 @@ type UserFilter struct {
 
 // UserFeed returns a recipient's notifications newest-first, excluding the ones
 // they have dismissed.
-func (s *Store) UserFeed(ctx context.Context, recipient Identity, f UserFilter) ([]UserNotification, error) {
+func (s *Store) UserFeed(ctx context.Context, recipient account.UserID, f UserFilter) ([]UserNotification, error) {
+	if err := recipient.Validate(); err != nil {
+		return nil, fmt.Errorf("notify: user feed: %w", err)
+	}
 	lim := f.Limit
 	switch {
 	case lim <= 0:
@@ -248,9 +250,8 @@ func (s *Store) UserFeed(ctx context.Context, recipient Identity, f UserFilter) 
 	}
 
 	params := db.UserFeedParams{
-		RecipientIssuer:  recipient.Issuer,
-		RecipientSubject: recipient.Subject,
-		Lim:              int32(lim),
+		UserID: string(recipient),
+		Lim:    int32(lim),
 	}
 	if f.BeforeID > 0 {
 		params.BeforeID = &f.BeforeID
@@ -275,8 +276,8 @@ func (s *Store) UserFeed(ctx context.Context, recipient Identity, f UserFilter) 
 				Severity:  Severity(r.Severity),
 				Audience:  Audience(r.Audience),
 				Link:      r.Link,
-				Actor:     ident(r.ActorIssuer, r.ActorSubject, r.ActorLabel),
-				Subject:   ident(r.SubjectIssuer, r.SubjectSubject, nil),
+				Actor:     ident(r.ActorUserID, r.ActorLabel),
+				Subject:   ident(r.SubjectUserID, nil),
 				Payload:   payload,
 				CreatedAt: r.CreatedAt,
 			},
@@ -289,11 +290,11 @@ func (s *Store) UserFeed(ctx context.Context, recipient Identity, f UserFilter) 
 
 // UserUnreadCount returns how many of a recipient's notifications are neither
 // read nor dismissed.
-func (s *Store) UserUnreadCount(ctx context.Context, recipient Identity) (int, error) {
-	n, err := s.q.UserUnreadCount(ctx, db.UserUnreadCountParams{
-		RecipientIssuer:  recipient.Issuer,
-		RecipientSubject: recipient.Subject,
-	})
+func (s *Store) UserUnreadCount(ctx context.Context, recipient account.UserID) (int, error) {
+	if err := recipient.Validate(); err != nil {
+		return 0, fmt.Errorf("notify: user unread count: %w", err)
+	}
+	n, err := s.q.UserUnreadCount(ctx, string(recipient))
 	if err != nil {
 		return 0, fmt.Errorf("notify: user unread count: %w", err)
 	}
@@ -303,11 +304,13 @@ func (s *Store) UserUnreadCount(ctx context.Context, recipient Identity) (int, e
 // MarkRead stamps the recipient's view of eventID as read. It is idempotent —
 // the first read instant is kept — and a no-op if the recipient has no row for
 // that event.
-func (s *Store) MarkRead(ctx context.Context, recipient Identity, eventID int64) error {
+func (s *Store) MarkRead(ctx context.Context, recipient account.UserID, eventID int64) error {
+	if err := recipient.Validate(); err != nil {
+		return fmt.Errorf("notify: mark read: %w", err)
+	}
 	err := s.q.MarkUserRead(ctx, db.MarkUserReadParams{
-		RecipientIssuer:  recipient.Issuer,
-		RecipientSubject: recipient.Subject,
-		EventID:          eventID,
+		UserID:  string(recipient),
+		EventID: eventID,
 	})
 	if err != nil {
 		return fmt.Errorf("notify: mark read: %w", err)
@@ -317,11 +320,13 @@ func (s *Store) MarkRead(ctx context.Context, recipient Identity, eventID int64)
 
 // Dismiss stamps the recipient's view of eventID as dismissed, removing it from
 // UserFeed and the unread count. Idempotent; a no-op when there is no such row.
-func (s *Store) Dismiss(ctx context.Context, recipient Identity, eventID int64) error {
+func (s *Store) Dismiss(ctx context.Context, recipient account.UserID, eventID int64) error {
+	if err := recipient.Validate(); err != nil {
+		return fmt.Errorf("notify: dismiss: %w", err)
+	}
 	err := s.q.DismissUser(ctx, db.DismissUserParams{
-		RecipientIssuer:  recipient.Issuer,
-		RecipientSubject: recipient.Subject,
-		EventID:          eventID,
+		UserID:  string(recipient),
+		EventID: eventID,
 	})
 	if err != nil {
 		return fmt.Errorf("notify: dismiss: %w", err)
@@ -331,8 +336,11 @@ func (s *Store) Dismiss(ctx context.Context, recipient Identity, eventID int64) 
 
 // adminCursor returns the admin's last_seen_at, or the zero time (before any
 // event) when the admin has no cursor row yet.
-func (s *Store) adminCursor(ctx context.Context, id Identity) (time.Time, error) {
-	t, err := s.q.AdminCursor(ctx, db.AdminCursorParams{Issuer: id.Issuer, Subject: id.Subject})
+func (s *Store) adminCursor(ctx context.Context, id account.UserID) (time.Time, error) {
+	if err := id.Validate(); err != nil {
+		return time.Time{}, fmt.Errorf("notify: read cursor: %w", err)
+	}
+	t, err := s.q.AdminCursor(ctx, string(id))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return time.Time{}, nil
 	}
@@ -352,7 +360,7 @@ func nullStr(s string) *string {
 }
 
 // toEvent maps a stored row back to the domain Event.
-func toEvent(r db.NotifyEvents) (Event, error) {
+func toEvent(r db.AdminFeedRow) (Event, error) {
 	payload, err := decodePayload(r.Payload)
 	if err != nil {
 		return Event{}, err
@@ -365,8 +373,8 @@ func toEvent(r db.NotifyEvents) (Event, error) {
 		Severity:  Severity(r.Severity),
 		Audience:  Audience(r.Audience),
 		Link:      r.Link,
-		Actor:     ident(r.ActorIssuer, r.ActorSubject, r.ActorLabel),
-		Subject:   ident(r.SubjectIssuer, r.SubjectSubject, nil),
+		Actor:     ident(r.ActorUserID, r.ActorLabel),
+		Subject:   ident(r.SubjectUserID, nil),
 		Payload:   payload,
 		CreatedAt: r.CreatedAt,
 	}, nil
@@ -374,16 +382,13 @@ func toEvent(r db.NotifyEvents) (Event, error) {
 
 // ident reconstructs an Identity from nullable columns, returning nil when all
 // are absent.
-func ident(issuer, subject, label *string) *Identity {
-	if issuer == nil && subject == nil && label == nil {
+func ident(userID, label *string) *Identity {
+	if userID == nil && label == nil {
 		return nil
 	}
 	id := &Identity{}
-	if issuer != nil {
-		id.Issuer = *issuer
-	}
-	if subject != nil {
-		id.Subject = *subject
+	if userID != nil {
+		id.UserID = account.UserID(*userID)
 	}
 	if label != nil {
 		id.Label = *label

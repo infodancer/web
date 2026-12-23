@@ -1,7 +1,7 @@
 // Package faqauthz adapts the infodancer/authz role store into faq's
 // [faquser.UserResolver]. It is the bridge that lets a host grant faq
 // moderation rights through authz — a local role store keyed on
-// (issuer, subject, module, role) — instead of trusting a JWT role claim.
+// (user id, module, role) — instead of trusting a JWT role claim.
 //
 // authz itself has no knowledge of HTTP. This adapter owns the
 // request→identity step: the host supplies an [Identifier] (a thin
@@ -53,8 +53,7 @@ func NewResolver(identify Identifier, store authz.Store) faquser.UserResolver {
 			return nil, err
 		}
 		return &faquser.User{
-			Subject:     p.Subject,
-			Issuer:      p.Issuer,
+			UserID:      p.UserID,
 			DisplayName: p.DisplayName,
 			Email:       p.Email,
 			Admin:       p.HasRole(AdminRole),

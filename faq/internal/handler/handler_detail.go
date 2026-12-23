@@ -166,7 +166,7 @@ func (s *Server) loadDetail(ctx context.Context, id int64, curr *faquser.User, c
 		}
 
 		// Author resolution: imported vs local.
-		authorName, err := resolveAuthor(ctx, q, row.AuthorUserID, row.ImportedAuthorID)
+		authorName, err := resolveAuthor(ctx, q, row.AuthorUserID, row.ImportedAuthorID, row.SourceID)
 		if err != nil {
 			return err
 		}
@@ -293,7 +293,7 @@ type answerRenderCtx struct {
 func (s *Server) buildAnswers(ctx context.Context, q *store.Queries, rows []store.ListAnswersForQuestionRow, accepted *int64, rc answerRenderCtx) ([]Answer, error) {
 	out := make([]Answer, len(rows))
 	for i, a := range rows {
-		authorName, err := resolveAuthor(ctx, q, a.AuthorUserID, a.ImportedAuthorID)
+		authorName, err := resolveAuthor(ctx, q, a.AuthorUserID, a.ImportedAuthorID, a.SourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -365,7 +365,7 @@ func (s *Server) buildAnswers(ctx context.Context, q *store.Queries, rows []stor
 func buildComments(ctx context.Context, q *store.Queries, rows []store.FaqComments) ([]Comment, error) {
 	out := make([]Comment, len(rows))
 	for i, c := range rows {
-		authorName, err := resolveAuthor(ctx, q, c.AuthorUserID, c.ImportedAuthorID)
+		authorName, err := resolveAuthor(ctx, q, c.AuthorUserID, c.ImportedAuthorID, c.SourceID)
 		if err != nil {
 			return nil, err
 		}
@@ -384,10 +384,10 @@ func buildComments(ctx context.Context, q *store.Queries, rows []store.FaqCommen
 }
 
 // resolveAuthor returns a display name from either the local user id or
-// the imported-author id, preferring the imported author when both are
-// nil for native rows authored anonymously (which v0.1 doesn't permit
-// but the schema allows).
-func resolveAuthor(ctx context.Context, q *store.Queries, userID, importedID *int64) (string, error) {
+// the imported-author id. A native post always has an author when it is
+// written, so one without has lost them to an account deletion. An imported
+// post may never have named one.
+func resolveAuthor(ctx context.Context, q *store.Queries, userID, importedID, sourceID *int64) (string, error) {
 	if userID != nil {
 		u, err := q.GetUserByID(ctx, *userID)
 		if err == nil {
@@ -405,6 +405,9 @@ func resolveAuthor(ctx context.Context, q *store.Queries, userID, importedID *in
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return "", fmt.Errorf("imported author: %w", err)
 		}
+	}
+	if sourceID == nil {
+		return "deleted user", nil
 	}
 	return "anonymous", nil
 }

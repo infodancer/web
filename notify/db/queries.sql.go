@@ -12,18 +12,13 @@ import (
 
 const adminCursor = `-- name: AdminCursor :one
 SELECT last_seen_at
-FROM notify_admin_read_cursor
-WHERE issuer = $1 AND subject = $2
+FROM notify_admin_cursors
+WHERE user_id = $1
 `
 
-type AdminCursorParams struct {
-	Issuer  string
-	Subject string
-}
-
 // AdminCursor returns the admin's last_seen_at, or no rows if never seen.
-func (q *Queries) AdminCursor(ctx context.Context, arg AdminCursorParams) (time.Time, error) {
-	row := q.db.QueryRow(ctx, adminCursor, arg.Issuer, arg.Subject)
+func (q *Queries) AdminCursor(ctx context.Context, userID string) (time.Time, error) {
+	row := q.db.QueryRow(ctx, adminCursor, userID)
 	var last_seen_at time.Time
 	err := row.Scan(&last_seen_at)
 	return last_seen_at, err
@@ -32,8 +27,7 @@ func (q *Queries) AdminCursor(ctx context.Context, arg AdminCursorParams) (time.
 const adminFeed = `-- name: AdminFeed :many
 SELECT
     id, source, type, title, severity, audience,
-    actor_issuer, actor_subject, actor_label,
-    subject_issuer, subject_subject, payload, created_at, link
+    actor_user_id, actor_label, subject_user_id, payload, created_at, link
 FROM notify_events
 WHERE ($1::bool OR audience = 'admin')
   AND ($2::text   IS NULL OR source   = $2)
@@ -57,12 +51,27 @@ type AdminFeedParams struct {
 	Lim          int32
 }
 
+type AdminFeedRow struct {
+	ID            int64
+	Source        string
+	Type          string
+	Title         string
+	Severity      string
+	Audience      string
+	ActorUserID   *string
+	ActorLabel    *string
+	SubjectUserID *string
+	Payload       []byte
+	CreatedAt     time.Time
+	Link          string
+}
+
 // AdminFeed returns events newest-first, with optional filters and keyset
 // pagination. By default it returns only admin-audience events (the curated
 // admin stream); pass all_audiences = true for the full activity firehose
 // across every audience. A NULL filter argument means "no constraint"; pass a
 // non-zero before_id to fetch the page strictly older than that id.
-func (q *Queries) AdminFeed(ctx context.Context, arg AdminFeedParams) ([]NotifyEvents, error) {
+func (q *Queries) AdminFeed(ctx context.Context, arg AdminFeedParams) ([]AdminFeedRow, error) {
 	rows, err := q.db.Query(ctx, adminFeed,
 		arg.AllAudiences,
 		arg.Source,
@@ -77,9 +86,9 @@ func (q *Queries) AdminFeed(ctx context.Context, arg AdminFeedParams) ([]NotifyE
 		return nil, err
 	}
 	defer rows.Close()
-	var items []NotifyEvents
+	var items []AdminFeedRow
 	for rows.Next() {
-		var i NotifyEvents
+		var i AdminFeedRow
 		if err := rows.Scan(
 			&i.ID,
 			&i.Source,
@@ -87,11 +96,9 @@ func (q *Queries) AdminFeed(ctx context.Context, arg AdminFeedParams) ([]NotifyE
 			&i.Title,
 			&i.Severity,
 			&i.Audience,
-			&i.ActorIssuer,
-			&i.ActorSubject,
+			&i.ActorUserID,
 			&i.ActorLabel,
-			&i.SubjectIssuer,
-			&i.SubjectSubject,
+			&i.SubjectUserID,
 			&i.Payload,
 			&i.CreatedAt,
 			&i.Link,
@@ -107,23 +114,22 @@ func (q *Queries) AdminFeed(ctx context.Context, arg AdminFeedParams) ([]NotifyE
 }
 
 const adminMarkSeen = `-- name: AdminMarkSeen :exec
-INSERT INTO notify_admin_read_cursor (issuer, subject, last_seen_at, updated_at)
-VALUES ($1, $2, $3, now())
-ON CONFLICT (issuer, subject) DO UPDATE
-SET last_seen_at = greatest(notify_admin_read_cursor.last_seen_at, excluded.last_seen_at),
+INSERT INTO notify_admin_cursors (user_id, last_seen_at, updated_at)
+VALUES ($1, $2, now())
+ON CONFLICT (user_id) DO UPDATE
+SET last_seen_at = greatest(notify_admin_cursors.last_seen_at, excluded.last_seen_at),
     updated_at   = now()
 `
 
 type AdminMarkSeenParams struct {
-	Issuer  string
-	Subject string
-	UpTo    time.Time
+	UserID string
+	UpTo   time.Time
 }
 
 // AdminMarkSeen advances the admin's cursor monotonically; it never moves
 // backwards, so a stale request cannot un-see newer events.
 func (q *Queries) AdminMarkSeen(ctx context.Context, arg AdminMarkSeenParams) error {
-	_, err := q.db.Exec(ctx, adminMarkSeen, arg.Issuer, arg.Subject, arg.UpTo)
+	_, err := q.db.Exec(ctx, adminMarkSeen, arg.UserID, arg.UpTo)
 	return err
 }
 
@@ -142,52 +148,229 @@ func (q *Queries) AdminUnreadCount(ctx context.Context, cursor time.Time) (int64
 	return count, err
 }
 
+const adoptActor = `-- name: AdoptActor :execrows
+UPDATE notify_events
+SET actor_user_id = $1::text, actor_issuer = NULL, actor_subject = NULL
+WHERE actor_issuer = $2::text AND actor_subject = $3::text
+`
+
+type AdoptActorParams struct {
+	UserID  string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) AdoptActor(ctx context.Context, arg AdoptActorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adoptActor, arg.UserID, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adoptCursor = `-- name: AdoptCursor :execrows
+INSERT INTO notify_admin_cursors (user_id, last_seen_at)
+SELECT $1::text, c.last_seen_at FROM notify_admin_read_cursor c
+WHERE c.issuer = $2::text AND c.subject = $3::text
+ON CONFLICT (user_id) DO UPDATE
+SET last_seen_at = greatest(notify_admin_cursors.last_seen_at, excluded.last_seen_at),
+    updated_at = now()
+`
+
+type AdoptCursorParams struct {
+	UserID  string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) AdoptCursor(ctx context.Context, arg AdoptCursorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adoptCursor, arg.UserID, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adoptDeliveries = `-- name: AdoptDeliveries :execrows
+UPDATE notify_user_notifications
+SET user_id = $1::text, recipient_issuer = NULL, recipient_subject = NULL
+WHERE recipient_issuer = $2::text AND recipient_subject = $3::text
+`
+
+type AdoptDeliveriesParams struct {
+	UserID  string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) AdoptDeliveries(ctx context.Context, arg AdoptDeliveriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adoptDeliveries, arg.UserID, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const adoptSubject = `-- name: AdoptSubject :execrows
+UPDATE notify_events
+SET subject_user_id = $1::text, subject_issuer = NULL, subject_subject = NULL
+WHERE subject_issuer = $2::text AND subject_subject = $3::text
+`
+
+type AdoptSubjectParams struct {
+	UserID  string
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) AdoptSubject(ctx context.Context, arg AdoptSubjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, adoptSubject, arg.UserID, arg.Issuer, arg.Subject)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countLegacy = `-- name: CountLegacy :one
+SELECT ((SELECT count(*) FROM notify_events
+        WHERE actor_subject IS NOT NULL OR subject_subject IS NOT NULL)
+     + (SELECT count(*) FROM notify_user_notifications WHERE recipient_subject IS NOT NULL)
+     + (SELECT count(*) FROM notify_admin_read_cursor))::bigint AS rows
+`
+
+// CountLegacy counts rows still keyed on an issuer and subject.
+func (q *Queries) CountLegacy(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countLegacy)
+	var rows int64
+	err := row.Scan(&rows)
+	return rows, err
+}
+
+const deleteUserCursor = `-- name: DeleteUserCursor :execrows
+DELETE FROM notify_admin_cursors WHERE user_id = $1
+`
+
+func (q *Queries) DeleteUserCursor(ctx context.Context, userID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserCursor, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUserDeliveries = `-- name: DeleteUserDeliveries :execrows
+
+DELETE FROM notify_user_notifications n
+WHERE n.user_id = $1::text
+   OR n.event_id IN (
+        SELECT e.id FROM notify_events e
+        WHERE e.actor_user_id = $1::text
+           OR e.subject_user_id = $1::text)
+`
+
+// The remaining queries are DeleteUser and AdoptLegacyUsers.
+// DeleteUserDeliveries removes a user's own deliveries, and everyone's delivery
+// of an event the user caused or is the subject of.
+func (q *Queries) DeleteUserDeliveries(ctx context.Context, userID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserDeliveries, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUserEvents = `-- name: DeleteUserEvents :execrows
+DELETE FROM notify_events
+WHERE actor_user_id = $1::text
+   OR subject_user_id = $1::text
+`
+
+func (q *Queries) DeleteUserEvents(ctx context.Context, userID string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserEvents, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const dismissUser = `-- name: DismissUser :exec
 UPDATE notify_user_notifications
 SET dismissed_at = COALESCE(dismissed_at, now())
-WHERE recipient_issuer = $1 AND recipient_subject = $2 AND event_id = $3
+WHERE user_id = $1::text AND event_id = $2
 `
 
 type DismissUserParams struct {
-	RecipientIssuer  string
-	RecipientSubject string
-	EventID          int64
+	UserID  string
+	EventID int64
 }
 
 // DismissUser stamps dismissed_at for one recipient's view of one event,
 // removing it from the feed and the unread count. COALESCE keeps the first
 // dismissal instant.
 func (q *Queries) DismissUser(ctx context.Context, arg DismissUserParams) error {
-	_, err := q.db.Exec(ctx, dismissUser, arg.RecipientIssuer, arg.RecipientSubject, arg.EventID)
+	_, err := q.db.Exec(ctx, dismissUser, arg.UserID, arg.EventID)
 	return err
+}
+
+const dropLegacyCursor = `-- name: DropLegacyCursor :exec
+DELETE FROM notify_admin_read_cursor
+WHERE issuer = $1::text AND subject = $2::text
+`
+
+type DropLegacyCursorParams struct {
+	Issuer  string
+	Subject string
+}
+
+func (q *Queries) DropLegacyCursor(ctx context.Context, arg DropLegacyCursorParams) error {
+	_, err := q.db.Exec(ctx, dropLegacyCursor, arg.Issuer, arg.Subject)
+	return err
+}
+
+const dropMergedDeliveries = `-- name: DropMergedDeliveries :execrows
+DELETE FROM notify_user_notifications old
+WHERE old.recipient_issuer = $1::text
+  AND old.recipient_subject = $2::text
+  AND EXISTS (SELECT 1 FROM notify_user_notifications n
+              WHERE n.event_id = old.event_id AND n.user_id = $3::text)
+`
+
+type DropMergedDeliveriesParams struct {
+	Issuer  string
+	Subject string
+	UserID  string
+}
+
+func (q *Queries) DropMergedDeliveries(ctx context.Context, arg DropMergedDeliveriesParams) (int64, error) {
+	result, err := q.db.Exec(ctx, dropMergedDeliveries, arg.Issuer, arg.Subject, arg.UserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const insertEvent = `-- name: InsertEvent :one
 INSERT INTO notify_events (
     source, type, title, severity, audience,
-    actor_issuer, actor_subject, actor_label,
-    subject_issuer, subject_subject, payload, link
+    actor_user_id, actor_label, subject_user_id, payload, link
 ) VALUES (
     $1, $2, $3, $4, $5,
-    $6, $7, $8,
-    $9, $10, $11, $12
+    $6, $7, $8, $9, $10
 )
 RETURNING id, created_at
 `
 
 type InsertEventParams struct {
-	Source         string
-	Type           string
-	Title          string
-	Severity       string
-	Audience       string
-	ActorIssuer    *string
-	ActorSubject   *string
-	ActorLabel     *string
-	SubjectIssuer  *string
-	SubjectSubject *string
-	Payload        []byte
-	Link           string
+	Source        string
+	Type          string
+	Title         string
+	Severity      string
+	Audience      string
+	ActorUserID   *string
+	ActorLabel    *string
+	SubjectUserID *string
+	Payload       []byte
+	Link          string
 }
 
 type InsertEventRow struct {
@@ -204,11 +387,9 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Inser
 		arg.Title,
 		arg.Severity,
 		arg.Audience,
-		arg.ActorIssuer,
-		arg.ActorSubject,
+		arg.ActorUserID,
 		arg.ActorLabel,
-		arg.SubjectIssuer,
-		arg.SubjectSubject,
+		arg.SubjectUserID,
 		arg.Payload,
 		arg.Link,
 	)
@@ -218,83 +399,101 @@ func (q *Queries) InsertEvent(ctx context.Context, arg InsertEventParams) (Inser
 }
 
 const insertUserNotification = `-- name: InsertUserNotification :exec
-INSERT INTO notify_user_notifications (event_id, recipient_issuer, recipient_subject)
-VALUES ($3, $1, $2)
-ON CONFLICT (event_id, recipient_issuer, recipient_subject) DO NOTHING
+INSERT INTO notify_user_notifications (event_id, user_id)
+VALUES ($1, $2::text)
+ON CONFLICT (event_id, user_id) DO NOTHING
 `
 
 type InsertUserNotificationParams struct {
-	RecipientIssuer  string
-	RecipientSubject string
-	EventID          int64
+	EventID int64
+	UserID  string
 }
 
 // InsertUserNotification fans one event out to one recipient. Idempotent: a
 // redundant Emit (same event, same recipient) is a no-op, so the fan-out can be
 // retried without double-delivering.
 func (q *Queries) InsertUserNotification(ctx context.Context, arg InsertUserNotificationParams) error {
-	_, err := q.db.Exec(ctx, insertUserNotification, arg.RecipientIssuer, arg.RecipientSubject, arg.EventID)
+	_, err := q.db.Exec(ctx, insertUserNotification, arg.EventID, arg.UserID)
 	return err
 }
 
 const markUserRead = `-- name: MarkUserRead :exec
 UPDATE notify_user_notifications
 SET read_at = COALESCE(read_at, now())
-WHERE recipient_issuer = $1 AND recipient_subject = $2 AND event_id = $3
+WHERE user_id = $1::text AND event_id = $2
 `
 
 type MarkUserReadParams struct {
-	RecipientIssuer  string
-	RecipientSubject string
-	EventID          int64
+	UserID  string
+	EventID int64
 }
 
 // MarkUserRead stamps read_at for one recipient's view of one event. COALESCE
 // keeps the first read instant, so re-marking is a no-op.
 func (q *Queries) MarkUserRead(ctx context.Context, arg MarkUserReadParams) error {
-	_, err := q.db.Exec(ctx, markUserRead, arg.RecipientIssuer, arg.RecipientSubject, arg.EventID)
+	_, err := q.db.Exec(ctx, markUserRead, arg.UserID, arg.EventID)
+	return err
+}
+
+const mergeDeliveries = `-- name: MergeDeliveries :exec
+UPDATE notify_user_notifications n
+SET read_at = LEAST(n.read_at, old.read_at),
+    dismissed_at = LEAST(n.dismissed_at, old.dismissed_at)
+FROM notify_user_notifications old
+WHERE n.user_id = $1::text AND n.event_id = old.event_id
+  AND old.recipient_issuer = $2::text
+  AND old.recipient_subject = $3::text
+`
+
+type MergeDeliveriesParams struct {
+	UserID  string
+	Issuer  string
+	Subject string
+}
+
+// An event may already have reached this user under another login. MergeDeliveries
+// carries what the old row recorded as read or dismissed over to the row that
+// stays, and DropMergedDeliveries removes the old one.
+func (q *Queries) MergeDeliveries(ctx context.Context, arg MergeDeliveriesParams) error {
+	_, err := q.db.Exec(ctx, mergeDeliveries, arg.UserID, arg.Issuer, arg.Subject)
 	return err
 }
 
 const userFeed = `-- name: UserFeed :many
 SELECT
     e.id, e.source, e.type, e.title, e.severity, e.audience,
-    e.actor_issuer, e.actor_subject, e.actor_label,
-    e.subject_issuer, e.subject_subject, e.payload, e.created_at, e.link,
+    e.actor_user_id, e.actor_label, e.subject_user_id, e.payload, e.created_at, e.link,
     n.read_at, n.dismissed_at
 FROM notify_user_notifications n
 JOIN notify_events e ON e.id = n.event_id
-WHERE n.recipient_issuer = $1 AND n.recipient_subject = $2
+WHERE n.user_id = $1::text
   AND n.dismissed_at IS NULL
-  AND ($3::bigint IS NULL OR e.id < $3)
+  AND ($2::bigint IS NULL OR e.id < $2)
 ORDER BY e.created_at DESC, e.id DESC
-LIMIT $4
+LIMIT $3
 `
 
 type UserFeedParams struct {
-	RecipientIssuer  string
-	RecipientSubject string
-	BeforeID         *int64
-	Lim              int32
+	UserID   string
+	BeforeID *int64
+	Lim      int32
 }
 
 type UserFeedRow struct {
-	ID             int64
-	Source         string
-	Type           string
-	Title          string
-	Severity       string
-	Audience       string
-	ActorIssuer    *string
-	ActorSubject   *string
-	ActorLabel     *string
-	SubjectIssuer  *string
-	SubjectSubject *string
-	Payload        []byte
-	CreatedAt      time.Time
-	Link           string
-	ReadAt         *time.Time
-	DismissedAt    *time.Time
+	ID            int64
+	Source        string
+	Type          string
+	Title         string
+	Severity      string
+	Audience      string
+	ActorUserID   *string
+	ActorLabel    *string
+	SubjectUserID *string
+	Payload       []byte
+	CreatedAt     time.Time
+	Link          string
+	ReadAt        *time.Time
+	DismissedAt   *time.Time
 }
 
 // UserFeed returns one recipient's notifications newest-first, joined to the
@@ -302,12 +501,7 @@ type UserFeedRow struct {
 // event id (a recipient holds at most one row per event), matching the admin
 // feed's cursor shape.
 func (q *Queries) UserFeed(ctx context.Context, arg UserFeedParams) ([]UserFeedRow, error) {
-	rows, err := q.db.Query(ctx, userFeed,
-		arg.RecipientIssuer,
-		arg.RecipientSubject,
-		arg.BeforeID,
-		arg.Lim,
-	)
+	rows, err := q.db.Query(ctx, userFeed, arg.UserID, arg.BeforeID, arg.Lim)
 	if err != nil {
 		return nil, err
 	}
@@ -322,11 +516,9 @@ func (q *Queries) UserFeed(ctx context.Context, arg UserFeedParams) ([]UserFeedR
 			&i.Title,
 			&i.Severity,
 			&i.Audience,
-			&i.ActorIssuer,
-			&i.ActorSubject,
+			&i.ActorUserID,
 			&i.ActorLabel,
-			&i.SubjectIssuer,
-			&i.SubjectSubject,
+			&i.SubjectUserID,
 			&i.Payload,
 			&i.CreatedAt,
 			&i.Link,
@@ -346,19 +538,14 @@ func (q *Queries) UserFeed(ctx context.Context, arg UserFeedParams) ([]UserFeedR
 const userUnreadCount = `-- name: UserUnreadCount :one
 SELECT count(*)
 FROM notify_user_notifications
-WHERE recipient_issuer = $1 AND recipient_subject = $2
+WHERE user_id = $1::text
   AND read_at IS NULL AND dismissed_at IS NULL
 `
 
-type UserUnreadCountParams struct {
-	RecipientIssuer  string
-	RecipientSubject string
-}
-
 // UserUnreadCount counts a recipient's notifications that are neither read nor
 // dismissed — the number for an unread badge.
-func (q *Queries) UserUnreadCount(ctx context.Context, arg UserUnreadCountParams) (int64, error) {
-	row := q.db.QueryRow(ctx, userUnreadCount, arg.RecipientIssuer, arg.RecipientSubject)
+func (q *Queries) UserUnreadCount(ctx context.Context, userID string) (int64, error) {
+	row := q.db.QueryRow(ctx, userUnreadCount, userID)
 	var count int64
 	err := row.Scan(&count)
 	return count, err

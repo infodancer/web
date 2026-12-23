@@ -11,22 +11,36 @@ import (
 
 type Querier interface {
 	// AdminCursor returns the admin's last_seen_at, or no rows if never seen.
-	AdminCursor(ctx context.Context, arg AdminCursorParams) (time.Time, error)
+	AdminCursor(ctx context.Context, userID string) (time.Time, error)
 	// AdminFeed returns events newest-first, with optional filters and keyset
 	// pagination. By default it returns only admin-audience events (the curated
 	// admin stream); pass all_audiences = true for the full activity firehose
 	// across every audience. A NULL filter argument means "no constraint"; pass a
 	// non-zero before_id to fetch the page strictly older than that id.
-	AdminFeed(ctx context.Context, arg AdminFeedParams) ([]NotifyEvents, error)
+	AdminFeed(ctx context.Context, arg AdminFeedParams) ([]AdminFeedRow, error)
 	// AdminMarkSeen advances the admin's cursor monotonically; it never moves
 	// backwards, so a stale request cannot un-see newer events.
 	AdminMarkSeen(ctx context.Context, arg AdminMarkSeenParams) error
 	// AdminUnreadCount counts admin events newer than the given cursor instant.
 	AdminUnreadCount(ctx context.Context, cursor time.Time) (int64, error)
+	AdoptActor(ctx context.Context, arg AdoptActorParams) (int64, error)
+	AdoptCursor(ctx context.Context, arg AdoptCursorParams) (int64, error)
+	AdoptDeliveries(ctx context.Context, arg AdoptDeliveriesParams) (int64, error)
+	AdoptSubject(ctx context.Context, arg AdoptSubjectParams) (int64, error)
+	// CountLegacy counts rows still keyed on an issuer and subject.
+	CountLegacy(ctx context.Context) (int64, error)
+	DeleteUserCursor(ctx context.Context, userID string) (int64, error)
+	// The remaining queries are DeleteUser and AdoptLegacyUsers.
+	// DeleteUserDeliveries removes a user's own deliveries, and everyone's delivery
+	// of an event the user caused or is the subject of.
+	DeleteUserDeliveries(ctx context.Context, userID string) (int64, error)
+	DeleteUserEvents(ctx context.Context, userID string) (int64, error)
 	// DismissUser stamps dismissed_at for one recipient's view of one event,
 	// removing it from the feed and the unread count. COALESCE keeps the first
 	// dismissal instant.
 	DismissUser(ctx context.Context, arg DismissUserParams) error
+	DropLegacyCursor(ctx context.Context, arg DropLegacyCursorParams) error
+	DropMergedDeliveries(ctx context.Context, arg DropMergedDeliveriesParams) (int64, error)
 	// InsertEvent appends one event to the append-only log. created_at is set by
 	// the database so ordering is consistent across producers.
 	InsertEvent(ctx context.Context, arg InsertEventParams) (InsertEventRow, error)
@@ -37,6 +51,10 @@ type Querier interface {
 	// MarkUserRead stamps read_at for one recipient's view of one event. COALESCE
 	// keeps the first read instant, so re-marking is a no-op.
 	MarkUserRead(ctx context.Context, arg MarkUserReadParams) error
+	// An event may already have reached this user under another login. MergeDeliveries
+	// carries what the old row recorded as read or dismissed over to the row that
+	// stays, and DropMergedDeliveries removes the old one.
+	MergeDeliveries(ctx context.Context, arg MergeDeliveriesParams) error
 	// UserFeed returns one recipient's notifications newest-first, joined to the
 	// underlying event, excluding dismissed rows. Keyset pagination is over the
 	// event id (a recipient holds at most one row per event), matching the admin
@@ -44,7 +62,7 @@ type Querier interface {
 	UserFeed(ctx context.Context, arg UserFeedParams) ([]UserFeedRow, error)
 	// UserUnreadCount counts a recipient's notifications that are neither read nor
 	// dismissed — the number for an unread badge.
-	UserUnreadCount(ctx context.Context, arg UserUnreadCountParams) (int64, error)
+	UserUnreadCount(ctx context.Context, userID string) (int64, error)
 }
 
 var _ Querier = (*Queries)(nil)

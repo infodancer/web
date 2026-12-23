@@ -8,6 +8,7 @@ import (
 
 	uiassets "github.com/infodancer/ui"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/notify"
 )
 
@@ -179,12 +180,12 @@ func (h *Handler) seen(w http.ResponseWriter, r *http.Request) {
 	h.tpl.render(w, "partials/bell.gohtml", data)
 }
 
-// resolve returns the admin identity, or writes 403 and reports false.
-func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) (notify.Identity, bool) {
+// resolve returns the admin's user id, or writes 403 and reports false.
+func (h *Handler) resolve(w http.ResponseWriter, r *http.Request) (account.UserID, bool) {
 	id, ok := h.resolver.Resolve(r)
 	if !ok {
 		http.Error(w, "forbidden", http.StatusForbidden)
-		return notify.Identity{}, false
+		return "", false
 	}
 	return id, true
 }

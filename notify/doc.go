@@ -17,7 +17,7 @@
 //   - Admin UI (phase 2): a mountable handler set the host gates with its own
 //     auth and mounts under a base path.
 //
-// Identity is recorded as opaque (issuer, subject) strings, never a foreign
+// People are recorded by the host's own user id (account.UserID), never a foreign
 // key into a host table, so the schema stays self-contained.
 //
 // See DESIGN.md at the repository root for architecture and rationale.

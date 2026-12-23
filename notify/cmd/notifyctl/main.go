@@ -16,6 +16,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/notify"
 	"github.com/infodancer/web/notify/admin"
 )
@@ -56,7 +57,7 @@ func run(ctx context.Context, args []string) error {
 			Source:   "notifyctl",
 			Title:    "Test event from notifyctl",
 			Severity: notify.SeverityNotice,
-			Actor:    &notify.Identity{Issuer: "notifyctl", Subject: "tester", Label: "tester@local"},
+			Actor:    &notify.Identity{UserID: "notifyctl-tester", Label: "tester@local"},
 			Payload:  map[string]any{"emitted_at": time.Now().UTC().Format(time.RFC3339)},
 		})
 		if err != nil {
@@ -97,8 +98,8 @@ func serve(ctx context.Context, pool *pgxpool.Pool) error {
 	h, err := admin.New(admin.Config{
 		Store:    notify.NewStore(pool),
 		SiteName: "notify (dev)",
-		Resolver: admin.ResolverFunc(func(*http.Request) (notify.Identity, bool) {
-			return notify.Identity{Issuer: "dev", Subject: "dev-admin", Label: "dev@local"}, true
+		Resolver: admin.ResolverFunc(func(*http.Request) (account.UserID, bool) {
+			return "dev-admin", true
 		}),
 	})
 	if err != nil {

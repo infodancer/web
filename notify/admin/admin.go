@@ -20,6 +20,7 @@ import (
 
 	uiassets "github.com/infodancer/ui"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/notify"
 )
 
@@ -33,22 +34,22 @@ var staticFS embed.FS
 // it; tests can supply a fake.
 type Store interface {
 	AdminFeed(ctx context.Context, f notify.Filter) ([]notify.Event, error)
-	AdminUnreadCount(ctx context.Context, id notify.Identity) (int, error)
-	AdminMarkSeen(ctx context.Context, id notify.Identity, upTo time.Time) error
+	AdminUnreadCount(ctx context.Context, id account.UserID) (int, error)
+	AdminMarkSeen(ctx context.Context, id account.UserID, upTo time.Time) error
 }
 
-// Resolver extracts the current admin identity from a request. Returning false
+// Resolver returns the current admin's user id. Returning false
 // denies access (the handler responds 403). The host is responsible for the
 // actual authentication and role check; notify trusts this verdict.
 type Resolver interface {
-	Resolve(r *http.Request) (notify.Identity, bool)
+	Resolve(r *http.Request) (account.UserID, bool)
 }
 
 // ResolverFunc adapts a function to a [Resolver].
-type ResolverFunc func(r *http.Request) (notify.Identity, bool)
+type ResolverFunc func(r *http.Request) (account.UserID, bool)
 
 // Resolve calls f.
-func (f ResolverFunc) Resolve(r *http.Request) (notify.Identity, bool) { return f(r) }
+func (f ResolverFunc) Resolve(r *http.Request) (account.UserID, bool) { return f(r) }
 
 // Config captures the wiring the host supplies to [New]. Store and Resolver are
 // required; everything else has a sensible default.

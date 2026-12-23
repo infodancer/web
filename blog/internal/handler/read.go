@@ -81,7 +81,7 @@ func (s *Server) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var card template.HTML
-	if s.authorCard != nil {
+	if s.authorCard != nil && p.AuthorKey != "" { // empty: the author was deleted
 		if c, err := s.authorCard(r.Context(), p.AuthorKey); err == nil {
 			card = c
 		}
@@ -134,7 +134,7 @@ func (s *Server) handleAuthor(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var info *AuthorInfo
-	if s.authors != nil {
+	if s.authors != nil && a.UserKey != "" { // empty: the shared deleted author
 		if i, err := s.authors.Lookup(r.Context(), a.UserKey); err == nil {
 			info = i
 		} else {

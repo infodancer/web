@@ -45,7 +45,7 @@ func TestUpsertUser_UpdatesLastSeen(t *testing.T) {
 	time.Sleep(10 * time.Millisecond)
 
 	second, err := s.UpsertUser(ctx, store.UpsertUserParams{
-		SubHash:     subHash("https://test.example", "alice"),
+		UserID:      "alice",
 		DisplayName: "Alice (renamed)",
 	})
 	require.NoError(t, err)

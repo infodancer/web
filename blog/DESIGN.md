@@ -75,7 +75,7 @@ mux.Handle("/blog/", http.StripPrefix("/blog", mod.Routes()))
 | `infodancer/ui` | Page chrome via `ui/document` (Layer 2), design tokens, htmx. Same render-package pattern as profile/faq/timeline. |
 | `infodancer/ui/markdown` | The single sanitization boundary. Post bodies render through the `Rich()` preset at save time; cached in `body_html`. |
 | `infodancer/ui/mdedit` | The editor component: `mdedit/field` embedded in the post form, `AssetsFS`/`HeadTags` mounted by the module, `Field.UploadURL` wired to the upload endpoint, `AllowFileLoad` on. |
-| `infodancer/authz` | Roles, via the `blogauthz` subpackage (mirrors `faqauthz`): module `blog`, roles `author` and `admin`. Invitation-only authorship **is** the role grant — `authzctl grant <issuer> <subject> author --module blog`. |
+| `infodancer/authz` | Roles, via the `blogauthz` subpackage (mirrors `faqauthz`): module `blog`, roles `author` and `admin`. Invitation-only authorship **is** the role grant — `authzctl grant <user id> author --module blog`. |
 | `infodancer/web/media` | Inline image upload. The module runs `media.Ingest` itself (auth + CSRF enforced by blog); the host serves the bytes from its media mount. |
 | `infodancer/web/profile` | Author display identity (handle, display name, avatar, bio) via the host-injected `AuthorDirectory` hook and optional `AuthorCard` byline hook. No hard import. |
 | `infodancer/web/search` | Post indexing via the host-injected `Indexer` hook. No hard import — the adapter over `*search.Module` is ~10 lines of host glue. |
@@ -132,7 +132,7 @@ type Resolver interface {
 
 ### blogauthz
 
-Mirrors `faqauthz`: the host supplies an `Identifier` (request → `*authz.Identity`) and an `authz.Store`; the adapter resolves roles scoped to module `blog` and sets `Author`/`Admin` from the `author`/`admin` roles. A `KeyFunc func(issuer, subject string) string` maps the authz identity to the host's user key (defaulting to `issuer + "|" + subject`); hosts that key profiles by their own users.id pass their mapping.
+Mirrors `faqauthz`: the host supplies an `Identifier` (request → `*authz.Identity`) and an `authz.Store`; the adapter resolves roles scoped to module `blog` and sets `Author`/`Admin` from the `author`/`admin` roles. The user key is the identity's `UserID`, the host's own user id.
 
 **Invitation-only authorship** is therefore an authz grant, made by an admin via `authzctl` or the host's own role UI. Blog ships no registration or invitation flow of its own.
 
