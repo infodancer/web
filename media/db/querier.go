@@ -9,6 +9,14 @@ import (
 )
 
 type Querier interface {
+	DeleteObject(ctx context.Context, arg DeleteObjectParams) (int64, error)
+	// Bytes are shared: two originals can have an identical thumbnail, and an
+	// original can be another's thumbnail. Only bytes nothing refers to go.
+	DeleteUnusedBlobs(ctx context.Context, arg DeleteUnusedBlobsParams) (int64, error)
+	DeleteVariants(ctx context.Context, arg DeleteVariantsParams) ([]string, error)
+	// The remaining queries are Deleter.
+	// Keep an image but forget whose it was.
+	ForgetSubject(ctx context.Context, arg ForgetSubjectParams) (int64, error)
 	GetBlob(ctx context.Context, arg GetBlobParams) (GetBlobRow, error)
 	GetObject(ctx context.Context, arg GetObjectParams) (MediaObjects, error)
 	HasBlob(ctx context.Context, arg HasBlobParams) (bool, error)

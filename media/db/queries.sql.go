@@ -10,6 +10,94 @@ import (
 	"time"
 )
 
+const deleteObject = `-- name: DeleteObject :execrows
+DELETE FROM media_objects WHERE category = $1 AND hash = $2
+`
+
+type DeleteObjectParams struct {
+	Category string
+	Hash     string
+}
+
+func (q *Queries) DeleteObject(ctx context.Context, arg DeleteObjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteObject, arg.Category, arg.Hash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUnusedBlobs = `-- name: DeleteUnusedBlobs :execrows
+DELETE FROM media_blobs b
+WHERE b.category = $1 AND b.hash = ANY($2::text[])
+  AND NOT EXISTS (SELECT 1 FROM media_objects o WHERE o.category = b.category AND o.hash = b.hash)
+  AND NOT EXISTS (SELECT 1 FROM media_variants v WHERE v.category = b.category AND v.hash = b.hash)
+`
+
+type DeleteUnusedBlobsParams struct {
+	Category string
+	Hashes   []string
+}
+
+// Bytes are shared: two originals can have an identical thumbnail, and an
+// original can be another's thumbnail. Only bytes nothing refers to go.
+func (q *Queries) DeleteUnusedBlobs(ctx context.Context, arg DeleteUnusedBlobsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnusedBlobs, arg.Category, arg.Hashes)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteVariants = `-- name: DeleteVariants :many
+DELETE FROM media_variants WHERE category = $1 AND parent_hash = $2 RETURNING hash
+`
+
+type DeleteVariantsParams struct {
+	Category   string
+	ParentHash string
+}
+
+func (q *Queries) DeleteVariants(ctx context.Context, arg DeleteVariantsParams) ([]string, error) {
+	rows, err := q.db.Query(ctx, deleteVariants, arg.Category, arg.ParentHash)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var hash string
+		if err := rows.Scan(&hash); err != nil {
+			return nil, err
+		}
+		items = append(items, hash)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const forgetSubject = `-- name: ForgetSubject :execrows
+
+UPDATE media_objects SET subject = '' WHERE category = $1 AND hash = $2
+`
+
+type ForgetSubjectParams struct {
+	Category string
+	Hash     string
+}
+
+// The remaining queries are Deleter.
+// Keep an image but forget whose it was.
+func (q *Queries) ForgetSubject(ctx context.Context, arg ForgetSubjectParams) (int64, error) {
+	result, err := q.db.Exec(ctx, forgetSubject, arg.Category, arg.Hash)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getBlob = `-- name: GetBlob :one
 SELECT bytes, content_type
 FROM media_blobs
