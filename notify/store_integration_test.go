@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/pgtest"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -22,15 +23,13 @@ func freshStore(t *testing.T) *Store {
 	t.Helper()
 	testPool = pgtest.Shared(t, pgtest.WithMigrate(Migrate))
 	_, err := testPool.Exec(context.Background(),
-		`TRUNCATE notify_events, notify_user_notifications, notify_admin_read_cursor RESTART IDENTITY`)
+		`TRUNCATE notify_events, notify_user_notifications, notify_admin_read_cursor, notify_admin_cursors RESTART IDENTITY`)
 	require.NoError(t, err)
 	return NewStore(testPool)
 }
 
 // admin is a fixed test identity.
-func admin() Identity {
-	return Identity{Issuer: "https://test.example", Subject: "admin-1", Label: "admin@test"}
-}
+func admin() account.UserID { return "admin-1" }
 
 // insertSpaced inserts events one at a time with a small gap so created_at is
 // strictly increasing, which the cursor assertions rely on.
@@ -56,7 +55,7 @@ func TestInsertAndFeedRoundTrip(t *testing.T) {
 		Title:    "New account: Ada",
 		Severity: SeverityNotice,
 		Link:     "https://osg.example/users/ada",
-		Actor:    &Identity{Issuer: "https://idp", Subject: "sub-9", Label: "ada@osg"},
+		Actor:    &Identity{UserID: "sub-9", Label: "ada@osg"},
 		Payload:  map[string]any{"handle": "ada", "verified": true},
 	}
 	id, err := s.Insert(ctx, in)

@@ -38,7 +38,7 @@ _ = emitter.Emit(ctx, notify.Event{
     Source: "osg",
     Title:  "New account: " + name,
     Link:   "https://osg.example/admin/users/" + handle,
-    Actor:  &notify.Identity{Issuer: iss, Subject: sub, Label: email},
+    Actor:  &notify.Identity{UserID: userID, Label: email},
     Payload: map[string]any{"handle": handle},
 })
 ```
@@ -80,10 +80,10 @@ h, err := admin.New(admin.Config{
     Store:    store,                       // *notify.Store
     SiteName: "Old School Gamers",
     BasePath: "/admin/notifications",
-    Resolver: admin.ResolverFunc(func(r *http.Request) (notify.Identity, bool) {
+    Resolver: admin.ResolverFunc(func(r *http.Request) (account.UserID, bool) {
         id, ok := currentAdmin(r)           // host's own auth + role check
-        if !ok { return notify.Identity{}, false }
-        return notify.Identity{Issuer: id.Issuer, Subject: id.Subject, Label: id.Email}, true
+        if !ok { return "", false }
+        return id.UserID, true
     }),
     // Chrome (optional) injects the host's own nav/footer/meta/analytics per
     // request as a ui.DocumentData; the feed page renders through ui/document
@@ -147,3 +147,31 @@ task check             # fmt, vet, lint, test, vulncheck
 ```
 
 See [DESIGN.md](DESIGN.md) for architecture and rationale.
+
+## Deleting a user
+
+`notify.Deleter` is one step of a
+[`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion).
+It removes what was delivered to the user and their read position, and every
+event they caused or that is about them, from everyone's feed. An event's title
+and payload are the host's free text and may name the person, so notify does not
+keep them. If the host writes one user's name into an event caused by another,
+the host has to clean that up in a step of its own.
+
+## Upgrading from v0.3
+
+v0.3 named people by issuer and subject. v0.4 uses the host's user id, so
+`Identity` has a `UserID`, the store's per-user methods and the admin resolver
+take an `account.UserID`, and an empty or padded id is an error.
+
+**Old notifications are in nobody's feed until the host adopts them.** Right
+after `notify.Migrate`, pass every pair ever used as an identity:
+
+```go
+moved, unmatched, err := notify.AdoptLegacyUsers(ctx, pool, []account.LegacyIdentity{
+    {Issuer: iss, Subject: sub, UserID: userID},
+    // ... one per user for each login and each scheme of the host's own
+})
+```
+
+It is safe to call on every start. Converted rows cannot go back to v0.3.

@@ -7,6 +7,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/infodancer/web/account"
 )
 
 // Severity ranks an event for the admin feed. Empty defaults to [SeverityInfo].
@@ -46,13 +48,15 @@ func (a Audience) valid() bool {
 	return false
 }
 
-// Identity is an opaque actor or subject reference. It is never a foreign key
-// into a host table; Label is a point-in-time display cache (e.g. an email at
-// event time) and must not be treated as authoritative.
+// Identity refers to one of the host's users. UserID is the host's own id for
+// them, never a foreign key. Label is a point-in-time display cache (e.g. an
+// email at event time) and must not be treated as authoritative.
+//
+// An actor that is not a user, such as a scheduled job, has a Label and no
+// UserID.
 type Identity struct {
-	Issuer  string
-	Subject string
-	Label   string
+	UserID account.UserID
+	Label  string
 }
 
 // Event is the flexible notification object. The typed fields are what the
@@ -76,14 +80,14 @@ type Event struct {
 	Link string
 
 	Actor   *Identity // who caused the event; nil means system/anonymous
-	Subject *Identity // who or what the event concerns; optional
+	Subject *Identity // the user the event is about; optional
 
 	// Recipients fans the event out to specific users. Empty preserves the
 	// admin-firehose behaviour (the event is recorded once and read via the
 	// admin feed only); a non-empty slice additionally writes one
 	// notify_user_notifications row per recipient, each with its own
 	// read/dismiss state, queryable via [Store.UserFeed]. A recipient with an
-	// empty Subject is skipped. Recipients and Audience are orthogonal: an
+	// empty UserID is skipped. Recipients and Audience are orthogonal: an
 	// event may be user-targeted, admin-visible, or both.
 	Recipients []Identity
 
@@ -102,6 +106,7 @@ var (
 	ErrInvalidSeverity = errors.New("notify: invalid event Severity")
 	ErrInvalidAudience = errors.New("notify: invalid event Audience")
 	ErrInvalidPayload  = errors.New("notify: event Payload is not JSON-marshalable")
+	ErrInvalidIdentity = errors.New("notify: invalid user id in event")
 	ErrInvalidLink     = errors.New("notify: event Link must be an absolute http(s) URL")
 )
 
@@ -143,6 +148,21 @@ func (e *Event) normalize() error {
 		}
 		if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 			return fmt.Errorf("%w: %q", ErrInvalidLink, e.Link)
+		}
+	}
+
+	people := e.Recipients
+	for _, p := range []*Identity{e.Actor, e.Subject} {
+		if p != nil {
+			people = append(people[:len(people):len(people)], *p)
+		}
+	}
+	for _, p := range people {
+		if p.UserID == "" {
+			continue // a label-only actor, or a recipient that will be skipped
+		}
+		if err := p.UserID.Validate(); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalidIdentity, err)
 		}
 	}
 	return nil

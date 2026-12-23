@@ -14,31 +14,20 @@ func TestValidRecipients(t *testing.T) {
 			want: nil,
 		},
 		{
-			name: "drops empty subject",
-			in:   []Identity{{Issuer: "osg", Subject: ""}, {Issuer: "osg", Subject: "user:1"}},
-			want: []Identity{{Issuer: "osg", Subject: "user:1"}},
+			name: "drops empty user id",
+			in:   []Identity{{UserID: ""}, {UserID: "user:1"}},
+			want: []Identity{{UserID: "user:1"}},
 		},
 		{
-			name: "dedupes on issuer+subject",
+			name: "dedupes on user id",
 			in: []Identity{
-				{Issuer: "osg", Subject: "user:1", Label: "Ada"},
-				{Issuer: "osg", Subject: "user:1", Label: "Ada (again)"},
-				{Issuer: "osg", Subject: "user:2"},
+				{UserID: "user:1", Label: "Ada"},
+				{UserID: "user:1", Label: "Ada (again)"},
+				{UserID: "user:2"},
 			},
 			want: []Identity{
-				{Issuer: "osg", Subject: "user:1", Label: "Ada"},
-				{Issuer: "osg", Subject: "user:2"},
-			},
-		},
-		{
-			name: "same subject, different issuer kept",
-			in: []Identity{
-				{Issuer: "osg", Subject: "user:1"},
-				{Issuer: "other", Subject: "user:1"},
-			},
-			want: []Identity{
-				{Issuer: "osg", Subject: "user:1"},
-				{Issuer: "other", Subject: "user:1"},
+				{UserID: "user:1", Label: "Ada"},
+				{UserID: "user:2"},
 			},
 		},
 	}

@@ -5,11 +5,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/infodancer/web/account"
 )
 
 // player builds a recipient identity in the osg actor scheme.
 func player(id string) Identity {
-	return Identity{Issuer: "osg", Subject: "user:" + id, Label: "player " + id}
+	return Identity{UserID: account.UserID(id), Label: "player " + id}
 }
 
 func userEvent(title string, recipients ...Identity) Event {
@@ -33,7 +35,7 @@ func TestEmitFansOutToRecipients(t *testing.T) {
 	require.Positive(t, id)
 
 	for _, r := range []Identity{owner, plyr} {
-		feed, err := s.UserFeed(ctx, r, UserFilter{})
+		feed, err := s.UserFeed(ctx, r.UserID, UserFilter{})
 		require.NoError(t, err)
 		require.Len(t, feed, 1)
 		require.Equal(t, id, feed[0].ID)
@@ -42,7 +44,7 @@ func TestEmitFansOutToRecipients(t *testing.T) {
 		require.Nil(t, feed[0].ReadAt)
 		require.Nil(t, feed[0].DismissedAt)
 
-		n, err := s.UserUnreadCount(ctx, r)
+		n, err := s.UserUnreadCount(ctx, r.UserID)
 		require.NoError(t, err)
 		require.Equal(t, 1, n)
 	}
@@ -60,11 +62,11 @@ func TestEmitWithoutRecipientsWritesNoUserRows(t *testing.T) {
 	_, err := s.Insert(ctx, Event{Type: "campaign.created", Source: "osg", Title: "no fan-out"})
 	require.NoError(t, err)
 
-	feed, err := s.UserFeed(ctx, player("1"), UserFilter{})
+	feed, err := s.UserFeed(ctx, player("1").UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Empty(t, feed)
 
-	n, err := s.UserUnreadCount(ctx, player("1"))
+	n, err := s.UserUnreadCount(ctx, player("1").UserID)
 	require.NoError(t, err)
 	require.Zero(t, n)
 }
@@ -79,11 +81,11 @@ func TestUserFeedIsolatesRecipients(t *testing.T) {
 	_, err = s.Insert(ctx, userEvent("for both", a, b))
 	require.NoError(t, err)
 
-	feedA, err := s.UserFeed(ctx, a, UserFilter{})
+	feedA, err := s.UserFeed(ctx, a.UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Len(t, feedA, 2)
 
-	feedB, err := s.UserFeed(ctx, b, UserFilter{})
+	feedB, err := s.UserFeed(ctx, b.UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Len(t, feedB, 1)
 	require.Equal(t, "for both", feedB[0].Title)
@@ -97,21 +99,21 @@ func TestMarkReadKeepsFeedDropsUnread(t *testing.T) {
 	id, err := s.Insert(ctx, userEvent("read me", r))
 	require.NoError(t, err)
 
-	require.NoError(t, s.MarkRead(ctx, r, id))
+	require.NoError(t, s.MarkRead(ctx, r.UserID, id))
 
 	// Still in the feed, but now stamped read and no longer unread.
-	feed, err := s.UserFeed(ctx, r, UserFilter{})
+	feed, err := s.UserFeed(ctx, r.UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Len(t, feed, 1)
 	require.NotNil(t, feed[0].ReadAt)
 
-	n, err := s.UserUnreadCount(ctx, r)
+	n, err := s.UserUnreadCount(ctx, r.UserID)
 	require.NoError(t, err)
 	require.Zero(t, n)
 
 	// MarkRead is idempotent and a no-op for an unrelated recipient/event.
-	require.NoError(t, s.MarkRead(ctx, r, id))
-	require.NoError(t, s.MarkRead(ctx, player("999"), id))
+	require.NoError(t, s.MarkRead(ctx, r.UserID, id))
+	require.NoError(t, s.MarkRead(ctx, player("999").UserID, id))
 }
 
 func TestDismissRemovesFromFeed(t *testing.T) {
@@ -122,13 +124,13 @@ func TestDismissRemovesFromFeed(t *testing.T) {
 	id, err := s.Insert(ctx, userEvent("dismiss me", r))
 	require.NoError(t, err)
 
-	require.NoError(t, s.Dismiss(ctx, r, id))
+	require.NoError(t, s.Dismiss(ctx, r.UserID, id))
 
-	feed, err := s.UserFeed(ctx, r, UserFilter{})
+	feed, err := s.UserFeed(ctx, r.UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Empty(t, feed)
 
-	n, err := s.UserUnreadCount(ctx, r)
+	n, err := s.UserUnreadCount(ctx, r.UserID)
 	require.NoError(t, err)
 	require.Zero(t, n)
 }
@@ -140,11 +142,11 @@ func TestFanOutDedupesAndSkipsEmptySubject(t *testing.T) {
 
 	id, err := s.Insert(ctx, userEvent("dedup",
 		r, r, // same recipient twice
-		Identity{Issuer: "osg", Subject: ""}, // unaddressable, skipped
+		Identity{UserID: ""}, // unaddressable, skipped
 	))
 	require.NoError(t, err)
 
-	feed, err := s.UserFeed(ctx, r, UserFilter{})
+	feed, err := s.UserFeed(ctx, r.UserID, UserFilter{})
 	require.NoError(t, err)
 	require.Len(t, feed, 1)
 	require.Equal(t, id, feed[0].ID)
@@ -166,13 +168,13 @@ func TestUserFeedKeysetPagination(t *testing.T) {
 		userEvent("d", r), userEvent("e", r),
 	)
 
-	page1, err := s.UserFeed(ctx, r, UserFilter{Limit: 2})
+	page1, err := s.UserFeed(ctx, r.UserID, UserFilter{Limit: 2})
 	require.NoError(t, err)
 	require.Len(t, page1, 2)
 	require.Equal(t, "e", page1[0].Title) // newest first
 	require.Equal(t, "d", page1[1].Title)
 
-	page2, err := s.UserFeed(ctx, r, UserFilter{Limit: 2, BeforeID: page1[1].ID})
+	page2, err := s.UserFeed(ctx, r.UserID, UserFilter{Limit: 2, BeforeID: page1[1].ID})
 	require.NoError(t, err)
 	require.Len(t, page2, 2)
 	require.Equal(t, "c", page2[0].Title)
