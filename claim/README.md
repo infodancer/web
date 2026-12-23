@@ -12,7 +12,7 @@ It does not own entities, users, ownership, email delivery, or HTTP routes. The 
 
 ## Identity is strings
 
-Every identifier crossing the boundary is a string the host chooses -- `entity_type` and `entity_ref` for the thing, `created_by` and `consumed_by` for the people. The schema has no foreign keys outside its own tables, so it installs into any host database, and deleting a host user cannot erase the record of who issued or accepted an invitation.
+Every identifier crossing the boundary is a string the host chooses -- `entity_type` and `entity_ref` for the thing, `created_by` and `consumed_by` for the people. The schema has no foreign keys outside its own tables, so it installs into any host database, and deleting a host user does not erase the record that an invitation was issued or accepted.
 
 `entity_ref` should be a stable public identifier such as a slug. A row id would make the audit trail unreadable without a join into a table this component cannot see.
 
@@ -62,3 +62,7 @@ Default TTL is 90 days (`claim.DefaultTTL`), overridable per host.
 ## Database
 
 Tables are prefixed `claim_`, and migrations are tracked in a dedicated `claim_goose_db_version` so several components can share one database. `New` runs them when `AutoMigrate` is set; otherwise call `Migrate`.
+
+## Deleting a user
+
+`claim.Deleter` is one step of a [`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion). It keeps the invitations and clears the person: `created_by` becomes empty on invitations they issued, and `consumed_by` and `invited_email` become `deleted user` on invitations they accepted. Pass your user id as `CreatedBy` and to `Consume`, exactly as you pass it to `deletion.Run`, or their invitations are not found. An invitation sent to their address that they never accepted is not found either.

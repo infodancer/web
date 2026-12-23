@@ -60,3 +60,13 @@ WHERE entity_type = @entity_type
 SELECT * FROM claim_invitations
 WHERE entity_type = @entity_type AND entity_ref = @entity_ref
 ORDER BY created_at DESC;
+
+-- name: ForgetUser :execrows
+-- The host's account-deletion hook. The record of what was claimed and when
+-- stays; who did it does not. invited_email goes too when the user accepted the
+-- invitation, because then it was their address. Both columns must be non-empty.
+UPDATE claim_invitations
+SET created_by    = CASE WHEN created_by  = @user_id::text THEN '' ELSE created_by END,
+    invited_email = CASE WHEN consumed_by = @user_id::text THEN @placeholder::text ELSE invited_email END,
+    consumed_by   = CASE WHEN consumed_by = @user_id::text THEN @placeholder::text ELSE consumed_by END
+WHERE @user_id::text IN (created_by, consumed_by);
