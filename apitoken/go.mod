@@ -4,6 +4,7 @@ go 1.26.6
 
 require (
 	github.com/infodancer/ui v0.4.2
+	github.com/infodancer/web/account v0.1.0
 	github.com/infodancer/web/pgtest v0.1.0
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/pressly/goose/v3 v3.27.1

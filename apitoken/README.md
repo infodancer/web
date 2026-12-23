@@ -87,3 +87,7 @@ A token request skips the host's CSRF guard. CSRF works by abusing credentials t
 - **Call `DeleteForUser`** when an account is deleted.
 - **Gate the account page** as tightly as the host wants. `CurrentUser` decides who may manage tokens -- for example only users with a verified email.
 - **Keep CSRF on for the account page** unless the host already checks every state-changing request (`Config.CSRF.Disable`).
+
+## Deleting a user
+
+`apitoken.Deleter` is one step of a [`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion). It deletes every token the user holds, revoked ones included.
