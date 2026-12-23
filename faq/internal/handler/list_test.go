@@ -2,7 +2,6 @@ package handler_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -19,9 +18,8 @@ import (
 func seedQuestion(t *testing.T, st *store.Store, name, title, body string, tags ...string) store.FaqQuestions {
 	t.Helper()
 	ctx := context.Background()
-	h := sha256.Sum256([]byte("https://test:" + name))
 	u, err := st.UpsertUser(ctx, store.UpsertUserParams{
-		SubHash: h[:], DisplayName: name,
+		UserID: name, DisplayName: name,
 	})
 	require.NoError(t, err)
 	q, err := st.CreateQuestion(ctx, store.CreateQuestionParams{
@@ -42,8 +40,7 @@ func seedQuestion(t *testing.T, st *store.Store, name, title, body string, tags 
 func seedAnswer(t *testing.T, st *store.Store, q store.FaqQuestions, name, body string) store.FaqAnswers {
 	t.Helper()
 	ctx := context.Background()
-	h := sha256.Sum256([]byte("https://test:" + name))
-	u, err := st.UpsertUser(ctx, store.UpsertUserParams{SubHash: h[:], DisplayName: name})
+	u, err := st.UpsertUser(ctx, store.UpsertUserParams{UserID: name, DisplayName: name})
 	require.NoError(t, err)
 	a, err := st.CreateAnswer(ctx, store.CreateAnswerParams{
 		QuestionID: q.ID, BodyMd: body, BodyHtml: "<p>" + body + "</p>",

@@ -30,6 +30,8 @@ type Querier interface {
 	CountAnswersByQuestionIDs(ctx context.Context, questionIds []int64) ([]CountAnswersByQuestionIDsRow, error)
 	CountDeletedQuestions(ctx context.Context) (int64, error)
 	CountExplicitSubsiteQuestions(ctx context.Context, subsiteID int64) (int64, error)
+	// CountLegacyUsers counts users still identified by a hash of their login.
+	CountLegacyUsers(ctx context.Context) (int64, error)
 	CountNeedsReviewQuestions(ctx context.Context, sourceID int64) (int64, error)
 	CountQuestions(ctx context.Context) (int64, error)
 	CountQuestionsByTag(ctx context.Context, tagName string) (int64, error)
@@ -71,8 +73,12 @@ type Querier interface {
 	// questions stay locked after restore; open stay open). Skips rows already
 	// deleted so prev_status isn't overwritten with 'deleted'.
 	DeleteQuestion(ctx context.Context, arg DeleteQuestionParams) error
+	DeleteSelfVotes(ctx context.Context, userID int64) error
 	DeleteSubsite(ctx context.Context, id int64) error
+	DeleteUserRow(ctx context.Context, id int64) (int64, error)
 	DeleteVote(ctx context.Context, arg DeleteVoteParams) error
+	// DeleteVotesBy relies on the vote trigger to correct each answer's score.
+	DeleteVotesBy(ctx context.Context, userID int64) (int64, error)
 	DetachTagFromQuestion(ctx context.Context, arg DetachTagFromQuestionParams) error
 	DetachTagFromSubsite(ctx context.Context, arg DetachTagFromSubsiteParams) error
 	EditAnswer(ctx context.Context, arg EditAnswerParams) error
@@ -104,6 +110,7 @@ type Querier interface {
 	GetTagByName(ctx context.Context, name string) (FaqTags, error)
 	GetUserByID(ctx context.Context, id int64) (FaqUsers, error)
 	GetUserBySubHash(ctx context.Context, subHash []byte) (FaqUsers, error)
+	GetUserByUserID(ctx context.Context, userID string) (FaqUsers, error)
 	// ---------------------------------------------------------------------------
 	// Votes
 	// ---------------------------------------------------------------------------
@@ -196,6 +203,15 @@ type Querier interface {
 	// Admin lock. Only meaningful on 'open' questions; a no-op WHERE clause
 	// keeps a double-lock from clobbering closed_at / closed_by_user_id.
 	LockQuestion(ctx context.Context, arg LockQuestionParams) error
+	ReassignAnswers(ctx context.Context, arg ReassignAnswersParams) (int64, error)
+	ReassignComments(ctx context.Context, arg ReassignCommentsParams) (int64, error)
+	// The Reassign queries move everything one faq_users row did to another, or to
+	// nobody when to_id is NULL. They do not touch updated_at or edited_at: the
+	// content has not changed.
+	ReassignQuestions(ctx context.Context, arg ReassignQuestionsParams) (int64, error)
+	// ReassignVotes moves the votes the other row does not already have. What stays
+	// behind is a second vote by the same person.
+	ReassignVotes(ctx context.Context, arg ReassignVotesParams) error
 	// Per D8.3 (revised, extended in M6c). Sets canonical_subsite_id for
 	// every question:
 	//   * native (subsite_id IS NOT NULL) → its owning subsite
@@ -230,6 +246,7 @@ type Querier interface {
 	// owning subsite (D8.3).
 	SetQuestionSubsite(ctx context.Context, arg SetQuestionSubsiteParams) error
 	SetUserAdmin(ctx context.Context, arg SetUserAdminParams) error
+	SetUserID(ctx context.Context, arg SetUserIDParams) error
 	SoftDeleteAnswer(ctx context.Context, id int64) (int64, error)
 	// Resolve faq_sources rows for a set of ids (used to render attribution
 	// on imported questions in list and detail views).

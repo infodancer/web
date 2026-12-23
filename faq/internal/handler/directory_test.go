@@ -68,7 +68,7 @@ func TestDirectory_RecentStripUsesBasePathLinks(t *testing.T) {
 	ctx := context.Background()
 
 	alice, err := st.UpsertUser(ctx, store.UpsertUserParams{
-		SubHash:     []byte("0123456789012345678901234567890a"),
+		UserID:      "alice",
 		DisplayName: "Alice",
 	})
 	require.NoError(t, err)

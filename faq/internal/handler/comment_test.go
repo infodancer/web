@@ -2,7 +2,6 @@ package handler_test
 
 import (
 	"context"
-	"crypto/sha256"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -17,14 +16,13 @@ import (
 // owned by a user other than the request-time resolver's identity.
 func directSeedComment(t *testing.T, qid int64, authorName, body string) int64 {
 	t.Helper()
-	h := sha256.Sum256([]byte("https://test:" + authorName))
 	var uid int64
 	require.NoError(t, testPool.QueryRow(context.Background(),
-		`INSERT INTO faq_users (sub_hash, display_name)
+		`INSERT INTO faq_users (user_id, display_name)
 		 VALUES ($1, $2)
-		 ON CONFLICT (sub_hash) DO UPDATE SET display_name = EXCLUDED.display_name
+		 ON CONFLICT (user_id) DO UPDATE SET display_name = EXCLUDED.display_name
 		 RETURNING id`,
-		h[:], authorName,
+		authorName, authorName,
 	).Scan(&uid))
 
 	var cid int64

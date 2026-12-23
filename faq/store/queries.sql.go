@@ -165,6 +165,18 @@ func (q *Queries) CountExplicitSubsiteQuestions(ctx context.Context, subsiteID i
 	return column_1, err
 }
 
+const countLegacyUsers = `-- name: CountLegacyUsers :one
+SELECT count(*) FROM faq_users WHERE sub_hash IS NOT NULL
+`
+
+// CountLegacyUsers counts users still identified by a hash of their login.
+func (q *Queries) CountLegacyUsers(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countLegacyUsers)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
 const countNeedsReviewQuestions = `-- name: CountNeedsReviewQuestions :one
 SELECT COUNT(*)::BIGINT FROM faq_questions q
 WHERE q.status <> 'deleted'
@@ -772,6 +784,16 @@ func (q *Queries) DeleteQuestion(ctx context.Context, arg DeleteQuestionParams) 
 	return err
 }
 
+const deleteSelfVotes = `-- name: DeleteSelfVotes :exec
+DELETE FROM faq_votes v USING faq_answers a
+WHERE v.user_id = $1 AND a.id = v.answer_id AND a.author_user_id = v.user_id
+`
+
+func (q *Queries) DeleteSelfVotes(ctx context.Context, userID int64) error {
+	_, err := q.db.Exec(ctx, deleteSelfVotes, userID)
+	return err
+}
+
 const deleteSubsite = `-- name: DeleteSubsite :exec
 DELETE FROM faq_subsites WHERE id = $1
 `
@@ -779,6 +801,18 @@ DELETE FROM faq_subsites WHERE id = $1
 func (q *Queries) DeleteSubsite(ctx context.Context, id int64) error {
 	_, err := q.db.Exec(ctx, deleteSubsite, id)
 	return err
+}
+
+const deleteUserRow = `-- name: DeleteUserRow :execrows
+DELETE FROM faq_users WHERE id = $1
+`
+
+func (q *Queries) DeleteUserRow(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUserRow, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const deleteVote = `-- name: DeleteVote :exec
@@ -793,6 +827,19 @@ type DeleteVoteParams struct {
 func (q *Queries) DeleteVote(ctx context.Context, arg DeleteVoteParams) error {
 	_, err := q.db.Exec(ctx, deleteVote, arg.AnswerID, arg.UserID)
 	return err
+}
+
+const deleteVotesBy = `-- name: DeleteVotesBy :execrows
+DELETE FROM faq_votes WHERE user_id = $1
+`
+
+// DeleteVotesBy relies on the vote trigger to correct each answer's score.
+func (q *Queries) DeleteVotesBy(ctx context.Context, userID int64) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteVotesBy, userID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const detachTagFromQuestion = `-- name: DetachTagFromQuestion :exec
@@ -1201,7 +1248,7 @@ func (q *Queries) GetTagByName(ctx context.Context, name string) (FaqTags, error
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, sub_hash, display_name, is_admin, created_at, last_seen_at FROM faq_users WHERE id = $1
+SELECT id, sub_hash, display_name, is_admin, created_at, last_seen_at, user_id FROM faq_users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id int64) (FaqUsers, error) {
@@ -1214,12 +1261,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id int64) (FaqUsers, error) {
 		&i.IsAdmin,
 		&i.CreatedAt,
 		&i.LastSeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
 
 const getUserBySubHash = `-- name: GetUserBySubHash :one
-SELECT id, sub_hash, display_name, is_admin, created_at, last_seen_at FROM faq_users WHERE sub_hash = $1
+SELECT id, sub_hash, display_name, is_admin, created_at, last_seen_at, user_id FROM faq_users WHERE sub_hash = $1
 `
 
 func (q *Queries) GetUserBySubHash(ctx context.Context, subHash []byte) (FaqUsers, error) {
@@ -1232,6 +1280,26 @@ func (q *Queries) GetUserBySubHash(ctx context.Context, subHash []byte) (FaqUser
 		&i.IsAdmin,
 		&i.CreatedAt,
 		&i.LastSeenAt,
+		&i.UserID,
+	)
+	return i, err
+}
+
+const getUserByUserID = `-- name: GetUserByUserID :one
+SELECT id, sub_hash, display_name, is_admin, created_at, last_seen_at, user_id FROM faq_users WHERE user_id = $1::text
+`
+
+func (q *Queries) GetUserByUserID(ctx context.Context, userID string) (FaqUsers, error) {
+	row := q.db.QueryRow(ctx, getUserByUserID, userID)
+	var i FaqUsers
+	err := row.Scan(
+		&i.ID,
+		&i.SubHash,
+		&i.DisplayName,
+		&i.IsAdmin,
+		&i.CreatedAt,
+		&i.LastSeenAt,
+		&i.UserID,
 	)
 	return i, err
 }
@@ -2836,6 +2904,89 @@ func (q *Queries) LockQuestion(ctx context.Context, arg LockQuestionParams) erro
 	return err
 }
 
+const reassignAnswers = `-- name: ReassignAnswers :execrows
+UPDATE faq_answers
+SET author_user_id      = CASE WHEN author_user_id      = $1::bigint THEN $2::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = $1::bigint THEN $2::bigint ELSE last_editor_user_id END
+WHERE $1::bigint IN (author_user_id, last_editor_user_id)
+`
+
+type ReassignAnswersParams struct {
+	FromID int64
+	ToID   *int64
+}
+
+func (q *Queries) ReassignAnswers(ctx context.Context, arg ReassignAnswersParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reassignAnswers, arg.FromID, arg.ToID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reassignComments = `-- name: ReassignComments :execrows
+UPDATE faq_comments
+SET author_user_id      = CASE WHEN author_user_id      = $1::bigint THEN $2::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = $1::bigint THEN $2::bigint ELSE last_editor_user_id END
+WHERE $1::bigint IN (author_user_id, last_editor_user_id)
+`
+
+type ReassignCommentsParams struct {
+	FromID int64
+	ToID   *int64
+}
+
+func (q *Queries) ReassignComments(ctx context.Context, arg ReassignCommentsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reassignComments, arg.FromID, arg.ToID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reassignQuestions = `-- name: ReassignQuestions :execrows
+
+UPDATE faq_questions
+SET author_user_id      = CASE WHEN author_user_id      = $1::bigint THEN $2::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = $1::bigint THEN $2::bigint ELSE last_editor_user_id END,
+    closed_by_user_id   = CASE WHEN closed_by_user_id   = $1::bigint THEN $2::bigint ELSE closed_by_user_id END
+WHERE $1::bigint IN (author_user_id, last_editor_user_id, closed_by_user_id)
+`
+
+type ReassignQuestionsParams struct {
+	FromID int64
+	ToID   *int64
+}
+
+// The Reassign queries move everything one faq_users row did to another, or to
+// nobody when to_id is NULL. They do not touch updated_at or edited_at: the
+// content has not changed.
+func (q *Queries) ReassignQuestions(ctx context.Context, arg ReassignQuestionsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, reassignQuestions, arg.FromID, arg.ToID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const reassignVotes = `-- name: ReassignVotes :exec
+UPDATE faq_votes v SET user_id = $1::bigint
+WHERE v.user_id = $2::bigint
+  AND NOT EXISTS (SELECT 1 FROM faq_votes o WHERE o.answer_id = v.answer_id AND o.user_id = $1::bigint)
+`
+
+type ReassignVotesParams struct {
+	ToID   int64
+	FromID int64
+}
+
+// ReassignVotes moves the votes the other row does not already have. What stays
+// behind is a second vote by the same person.
+func (q *Queries) ReassignVotes(ctx context.Context, arg ReassignVotesParams) error {
+	_, err := q.db.Exec(ctx, reassignVotes, arg.ToID, arg.FromID)
+	return err
+}
+
 const recomputeCanonicalSubsites = `-- name: RecomputeCanonicalSubsites :exec
 UPDATE faq_questions q
    SET canonical_subsite_id = derived.new_canonical
@@ -3222,6 +3373,20 @@ func (q *Queries) SetUserAdmin(ctx context.Context, arg SetUserAdminParams) erro
 	return err
 }
 
+const setUserID = `-- name: SetUserID :exec
+UPDATE faq_users SET user_id = $1::text, sub_hash = NULL WHERE id = $2
+`
+
+type SetUserIDParams struct {
+	UserID string
+	ID     int64
+}
+
+func (q *Queries) SetUserID(ctx context.Context, arg SetUserIDParams) error {
+	_, err := q.db.Exec(ctx, setUserID, arg.UserID, arg.ID)
+	return err
+}
+
 const softDeleteAnswer = `-- name: SoftDeleteAnswer :execrows
 UPDATE faq_answers
 SET deleted_at = now(),
@@ -3459,16 +3624,16 @@ func (q *Queries) UpsertSource(ctx context.Context, arg UpsertSourceParams) (Faq
 
 const upsertUser = `-- name: UpsertUser :one
 
-INSERT INTO faq_users (sub_hash, display_name)
-VALUES ($1, $2)
-ON CONFLICT (sub_hash) DO UPDATE
+INSERT INTO faq_users (user_id, display_name)
+VALUES ($1::text, $2)
+ON CONFLICT (user_id) DO UPDATE
     SET display_name = EXCLUDED.display_name,
         last_seen_at = now()
-RETURNING id, sub_hash, display_name, is_admin, created_at, last_seen_at
+RETURNING id, sub_hash, display_name, is_admin, created_at, last_seen_at, user_id
 `
 
 type UpsertUserParams struct {
-	SubHash     []byte
+	UserID      string
 	DisplayName string
 }
 
@@ -3476,7 +3641,7 @@ type UpsertUserParams struct {
 // Users
 // ---------------------------------------------------------------------------
 func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (FaqUsers, error) {
-	row := q.db.QueryRow(ctx, upsertUser, arg.SubHash, arg.DisplayName)
+	row := q.db.QueryRow(ctx, upsertUser, arg.UserID, arg.DisplayName)
 	var i FaqUsers
 	err := row.Scan(
 		&i.ID,
@@ -3485,6 +3650,7 @@ func (q *Queries) UpsertUser(ctx context.Context, arg UpsertUserParams) (FaqUser
 		&i.IsAdmin,
 		&i.CreatedAt,
 		&i.LastSeenAt,
+		&i.UserID,
 	)
 	return i, err
 }

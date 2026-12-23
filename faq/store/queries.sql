@@ -34,9 +34,9 @@ UPDATE faq_sources SET post_count = @post_count WHERE id = @id;
 -- ---------------------------------------------------------------------------
 
 -- name: UpsertUser :one
-INSERT INTO faq_users (sub_hash, display_name)
-VALUES (@sub_hash, @display_name)
-ON CONFLICT (sub_hash) DO UPDATE
+INSERT INTO faq_users (user_id, display_name)
+VALUES (@user_id::text, @display_name)
+ON CONFLICT (user_id) DO UPDATE
     SET display_name = EXCLUDED.display_name,
         last_seen_at = now()
 RETURNING *;
@@ -44,11 +44,62 @@ RETURNING *;
 -- name: GetUserBySubHash :one
 SELECT * FROM faq_users WHERE sub_hash = @sub_hash;
 
+-- name: GetUserByUserID :one
+SELECT * FROM faq_users WHERE user_id = @user_id::text;
+
 -- name: GetUserByID :one
 SELECT * FROM faq_users WHERE id = @id;
 
 -- name: SetUserAdmin :exec
 UPDATE faq_users SET is_admin = @is_admin WHERE id = @id;
+
+-- The Reassign queries move everything one faq_users row did to another, or to
+-- nobody when to_id is NULL. They do not touch updated_at or edited_at: the
+-- content has not changed.
+
+-- name: ReassignQuestions :execrows
+UPDATE faq_questions
+SET author_user_id      = CASE WHEN author_user_id      = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE last_editor_user_id END,
+    closed_by_user_id   = CASE WHEN closed_by_user_id   = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE closed_by_user_id END
+WHERE @from_id::bigint IN (author_user_id, last_editor_user_id, closed_by_user_id);
+
+-- name: ReassignAnswers :execrows
+UPDATE faq_answers
+SET author_user_id      = CASE WHEN author_user_id      = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE last_editor_user_id END
+WHERE @from_id::bigint IN (author_user_id, last_editor_user_id);
+
+-- name: ReassignComments :execrows
+UPDATE faq_comments
+SET author_user_id      = CASE WHEN author_user_id      = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE author_user_id END,
+    last_editor_user_id = CASE WHEN last_editor_user_id = @from_id::bigint THEN sqlc.narg('to_id')::bigint ELSE last_editor_user_id END
+WHERE @from_id::bigint IN (author_user_id, last_editor_user_id);
+
+-- ReassignVotes moves the votes the other row does not already have. What stays
+-- behind is a second vote by the same person.
+-- name: ReassignVotes :exec
+UPDATE faq_votes v SET user_id = @to_id::bigint
+WHERE v.user_id = @from_id::bigint
+  AND NOT EXISTS (SELECT 1 FROM faq_votes o WHERE o.answer_id = v.answer_id AND o.user_id = @to_id::bigint);
+
+-- DeleteVotesBy relies on the vote trigger to correct each answer's score.
+-- name: DeleteVotesBy :execrows
+DELETE FROM faq_votes WHERE user_id = @user_id;
+
+-- name: DeleteSelfVotes :exec
+DELETE FROM faq_votes v USING faq_answers a
+WHERE v.user_id = @user_id AND a.id = v.answer_id AND a.author_user_id = v.user_id;
+
+-- name: DeleteUserRow :execrows
+DELETE FROM faq_users WHERE id = @id;
+
+-- name: SetUserID :exec
+UPDATE faq_users SET user_id = @user_id::text, sub_hash = NULL WHERE id = @id;
+
+-- CountLegacyUsers counts users still identified by a hash of their login.
+-- name: CountLegacyUsers :one
+SELECT count(*) FROM faq_users WHERE sub_hash IS NOT NULL;
 
 -- ---------------------------------------------------------------------------
 -- Imported authors

@@ -2,7 +2,6 @@ package handler
 
 import (
 	"context"
-	"crypto/sha256"
 	"fmt"
 	"net/http"
 	"time"
@@ -143,21 +142,17 @@ func (s *Server) canComment(u *faquser.User, parentLocked bool) bool {
 	return !parentLocked
 }
 
-// subHash returns the canonical sub_hash for an OIDC user (sha256 of
-// "iss:sub"). Used for faq_users.sub_hash lookups and inserts.
-func subHash(u *faquser.User) []byte {
-	h := sha256.Sum256([]byte(u.Issuer + ":" + u.Subject))
-	return h[:]
-}
-
 // resolveLocalUser ensures the resolved [*faquser.User] has a matching
 // faq_users row and returns it (creating on first sight, updating
 // display_name + is_admin on each invocation). Every write-path handler
 // runs this once after [Server.requireUser] so the rest of the handler
 // can operate against a stable local user id.
 func (s *Server) resolveLocalUser(ctx context.Context, u *faquser.User) (store.FaqUsers, error) {
+	if err := u.UserID.Validate(); err != nil {
+		return store.FaqUsers{}, fmt.Errorf("resolver returned a user faq cannot store: %w", err)
+	}
 	row, err := s.deps.Store.UpsertUser(ctx, store.UpsertUserParams{
-		SubHash:     subHash(u),
+		UserID:      string(u.UserID),
 		DisplayName: u.DisplayName,
 	})
 	if err != nil {

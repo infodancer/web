@@ -78,3 +78,28 @@ Code: [Apache-2.0](LICENSE).
 Imported content remains under its own source license. The module preserves the
 attribution fields and license string per imported row; consumers are
 responsible for surfacing them.
+
+## Deleting a user
+
+`faq.Deleter` is one step of a
+[`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion).
+It deletes the user's name, id and votes. Their questions, answers and comments
+stay, because other people's posts hang off them, and show "deleted user".
+
+## Upgrading from v0.1
+
+v0.1 identified users by a hash of issuer and subject. v0.2 uses the host's user
+id: `faq.User` has a `UserID` in place of `Issuer` and `Subject`, and the
+`faqauthz` resolver needs `authz` v0.2.
+
+**Existing users keep their posts only once the host adopts them.** After
+`Migrate` and before serving, pass every user's logins:
+
+```go
+moved, unmatched, err := faq.AdoptLegacyUsers(ctx, pool, []account.LegacyIdentity{
+    {Issuer: iss, Subject: sub, UserID: userID},
+    // ... one per user, plus one per issuer the user was known by before
+})
+```
+
+It is safe to call on every start. Converted users cannot go back to v0.1.

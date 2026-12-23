@@ -41,6 +41,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/infodancer/web/account"
 	"github.com/infodancer/web/faq"
 	"github.com/infodancer/web/faq/faquser"
 )
@@ -177,8 +178,7 @@ func devResolver(name string) faq.UserResolver {
 		})
 	}
 	user := &faquser.User{
-		Subject:     "dev:" + name,
-		Issuer:      "faq-serve",
+		UserID:      account.UserID("dev:" + name),
 		DisplayName: name,
 		Admin:       name == "admin",
 	}
