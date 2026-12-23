@@ -42,9 +42,7 @@ import (
     "github.com/infodancer/web/blog/blogauthz"
 )
 
-resolver := blogauthz.NewResolver(identify, authzStore, func(id *authz.Identity) string {
-    return lookupUserKey(id) // the host's stable user id, as profile uses
-})
+resolver := blogauthz.NewResolver(identify, authzStore)
 
 mod, err := blog.New(blog.Config{
     DB:       pool,
@@ -100,3 +98,11 @@ owns the pool).
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Deleting a user
+
+`blog.Deleter` is one step of a
+[`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion).
+It deletes the user's author entry, drafts and binned posts. Published and
+archived posts stay, under a shared "Deleted user" author. If the host's search
+index stores author names, reindex those posts afterwards.

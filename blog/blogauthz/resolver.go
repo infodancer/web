@@ -36,19 +36,11 @@ const AdminRole = "admin"
 // invalid credential, which blog turns into a 401.
 type Identifier func(*http.Request) (*authz.Identity, error)
 
-// KeyFunc maps an authenticated identity to the host's stable user key —
-// the same key the host's profile component uses (e.g. users.id as text).
-type KeyFunc func(id *authz.Identity) string
-
 // NewResolver returns a [bloguser.Resolver] that identifies each request
-// via identify, looks up the identity's roles in store scoped to the blog
-// module, and maps the identity to a user key via key. A nil key falls
-// back to issuer + "|" + subject, which is stable but host-opaque — hosts
-// that key profiles by their own user id should pass their mapping.
-func NewResolver(identify Identifier, store authz.Store, key KeyFunc) bloguser.Resolver {
-	if key == nil {
-		key = func(id *authz.Identity) string { return id.Issuer + "|" + id.Subject }
-	}
+// via identify and looks up the identity's roles in store scoped to the blog
+// module. The user's key is the identity's UserID, the host's own id, which is
+// also what the host's profile component uses.
+func NewResolver(identify Identifier, store authz.Store) bloguser.Resolver {
 	r := &authz.Resolver{Store: store, Module: Module}
 	return bloguser.ResolverFunc(func(ctx context.Context, req *http.Request) (*bloguser.User, error) {
 		id, err := identify(req)
@@ -63,7 +55,7 @@ func NewResolver(identify Identifier, store authz.Store, key KeyFunc) bloguser.R
 			return nil, err
 		}
 		return &bloguser.User{
-			Key:         key(id),
+			Key:         string(p.UserID),
 			DisplayName: p.DisplayName,
 			Author:      p.HasRole(AuthorRole),
 			Admin:       p.HasRole(AdminRole),

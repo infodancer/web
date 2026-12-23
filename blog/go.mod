@@ -3,13 +3,15 @@ module github.com/infodancer/web/blog
 go 1.26.6
 
 require (
-	github.com/infodancer/authz v0.1.0
+	github.com/infodancer/authz v0.2.0
 	github.com/infodancer/ui v0.6.0
 	github.com/infodancer/ui/markdown v0.2.1
 	github.com/infodancer/ui/mdedit v0.2.4
+	github.com/infodancer/web/account v0.1.0
 	github.com/infodancer/web/media v0.1.3
-	github.com/jackc/pgx/v5 v5.9.2
-	github.com/pressly/goose/v3 v3.27.1
+	github.com/infodancer/web/pgtest v0.1.0
+	github.com/jackc/pgx/v5 v5.11.0
+	github.com/pressly/goose/v3 v3.28.0
 	golang.org/x/text v0.44.0
 )
 
@@ -23,7 +25,7 @@ require (
 	github.com/jackc/puddle/v2 v2.2.2 // indirect
 	github.com/mfridman/interpolate v0.0.2 // indirect
 	github.com/microcosm-cc/bluemonday v1.0.27 // indirect
-	github.com/sethvargo/go-retry v0.3.0 // indirect
+	github.com/sethvargo/go-retry v0.4.0 // indirect
 	github.com/yuin/goldmark v1.8.2 // indirect
 	go.uber.org/multierr v1.11.0 // indirect
 	golang.org/x/image v0.45.0 // indirect

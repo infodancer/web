@@ -63,8 +63,11 @@ func unauthorized(w http.ResponseWriter) {
 }
 
 // mayEditPost reports whether u may modify a post owned by authorKey.
+//
+// Posts whose author was deleted have an empty authorKey. A user with no key
+// must not match it.
 func mayEditPost(u *bloguser.User, authorKey string) bool {
-	if u == nil {
+	if u == nil || u.Key == "" {
 		return false
 	}
 	return u.Admin || (u.Author && u.Key == authorKey)

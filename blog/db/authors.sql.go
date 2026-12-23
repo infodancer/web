@@ -11,6 +11,65 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countPostsByAuthor = `-- name: CountPostsByAuthor :one
+SELECT count(*) FROM blog_posts WHERE author_key = $1
+`
+
+func (q *Queries) CountPostsByAuthor(ctx context.Context, authorKey string) (int64, error) {
+	row := q.db.QueryRow(ctx, countPostsByAuthor, authorKey)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const deleteAuthor = `-- name: DeleteAuthor :execrows
+DELETE FROM blog_authors WHERE user_key = $1
+`
+
+func (q *Queries) DeleteAuthor(ctx context.Context, userKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteAuthor, userKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteUnpublishedByAuthor = `-- name: DeleteUnpublishedByAuthor :execrows
+
+DELETE FROM blog_posts
+WHERE author_key = $1 AND (status = 'draft' OR deleted_at IS NOT NULL)
+`
+
+// The remaining queries are DeleteUser.
+// DeleteUnpublishedByAuthor deletes the posts nobody else can see: drafts, and
+// posts already in the bin.
+func (q *Queries) DeleteUnpublishedByAuthor(ctx context.Context, authorKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteUnpublishedByAuthor, authorKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const ensureDeletedAuthor = `-- name: EnsureDeletedAuthor :exec
+INSERT INTO blog_authors (user_key, slug, display_name)
+SELECT '', c.slug, 'Deleted user'
+FROM (SELECT n, CASE n WHEN 1 THEN 'deleted-user' ELSE 'deleted-user-' || n END AS slug
+      FROM generate_series(1, 1000) AS n) AS c
+WHERE NOT EXISTS (SELECT 1 FROM blog_authors a WHERE a.slug = c.slug)
+ORDER BY c.n
+LIMIT 1
+ON CONFLICT (user_key) DO NOTHING
+`
+
+// EnsureDeletedAuthor creates the one author row that deleted users' posts move
+// to. Its key is empty, which no user's can be. A real author may already have
+// the slug, so it takes the first free one.
+func (q *Queries) EnsureDeletedAuthor(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, ensureDeletedAuthor)
+	return err
+}
+
 const getAuthorByKey = `-- name: GetAuthorByKey :one
 SELECT user_key, slug, display_name, created_at, updated_at FROM blog_authors WHERE user_key = $1
 `
@@ -113,6 +172,18 @@ func (q *Queries) ListAuthorsWithPublished(ctx context.Context) ([]ListAuthorsWi
 		return nil, err
 	}
 	return items, nil
+}
+
+const movePostsToDeletedAuthor = `-- name: MovePostsToDeletedAuthor :execrows
+UPDATE blog_posts SET author_key = '' WHERE author_key = $1
+`
+
+func (q *Queries) MovePostsToDeletedAuthor(ctx context.Context, authorKey string) (int64, error) {
+	result, err := q.db.Exec(ctx, movePostsToDeletedAuthor, authorKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }
 
 const updateAuthor = `-- name: UpdateAuthor :one
