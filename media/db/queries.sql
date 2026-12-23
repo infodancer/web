@@ -56,3 +56,23 @@ SELECT category, parent_hash, name, hash, content_type, width, height, byte_size
 FROM media_variants
 WHERE category = $1 AND parent_hash = $2
 ORDER BY name;
+
+-- The remaining queries are Deleter.
+
+-- name: ForgetSubject :execrows
+-- Keep an image but forget whose it was.
+UPDATE media_objects SET subject = '' WHERE category = $1 AND hash = $2;
+
+-- name: DeleteVariants :many
+DELETE FROM media_variants WHERE category = $1 AND parent_hash = $2 RETURNING hash;
+
+-- name: DeleteObject :execrows
+DELETE FROM media_objects WHERE category = $1 AND hash = $2;
+
+-- name: DeleteUnusedBlobs :execrows
+-- Bytes are shared: two originals can have an identical thumbnail, and an
+-- original can be another's thumbnail. Only bytes nothing refers to go.
+DELETE FROM media_blobs b
+WHERE b.category = sqlc.arg('category') AND b.hash = ANY(sqlc.arg('hashes')::text[])
+  AND NOT EXISTS (SELECT 1 FROM media_objects o WHERE o.category = b.category AND o.hash = b.hash)
+  AND NOT EXISTS (SELECT 1 FROM media_variants v WHERE v.category = b.category AND v.hash = b.hash);

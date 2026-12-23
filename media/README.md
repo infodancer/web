@@ -164,3 +164,7 @@ HTTP contract are the public surface. See [DESIGN.md](DESIGN.md).
 ## License
 
 Apache-2.0.
+
+## Deleting a user
+
+`media.Deleter` is one step of a [`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion), for a category whose subject is a user id, such as avatars. It deletes the images, their thumbnails and their bytes. Identical uploads are stored once, so the host supplies `InUse`, which reports whether anyone else still uses an image; one in use is kept and forgets whose it was. It works only with the Postgres blob store and returns an error if an image's bytes are somewhere else. Browsers and CDNs may keep a copy they already fetched.

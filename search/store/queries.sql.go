@@ -175,6 +175,27 @@ func (q *Queries) ListLiveSourceKeys(ctx context.Context, arg ListLiveSourceKeys
 	return items, nil
 }
 
+const purgeDocument = `-- name: PurgeDocument :execrows
+DELETE FROM search_documents
+WHERE source = $1 AND source_name = $2 AND source_key = $3
+`
+
+type PurgeDocumentParams struct {
+	Source     string
+	SourceName string
+	SourceKey  string
+}
+
+// Remove a document and its chunks for good, whether or not it is live. The
+// soft delete above keeps the text.
+func (q *Queries) PurgeDocument(ctx context.Context, arg PurgeDocumentParams) (int64, error) {
+	result, err := q.db.Exec(ctx, purgeDocument, arg.Source, arg.SourceName, arg.SourceKey)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const reapExpired = `-- name: ReapExpired :execrows
 DELETE FROM search_documents
 WHERE deleted_at IS NOT NULL AND deleted_at < $1
