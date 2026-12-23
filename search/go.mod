@@ -6,6 +6,7 @@ require (
 	github.com/PuerkitoBio/goquery v1.12.0
 	github.com/infodancer/ui v0.4.6
 	github.com/infodancer/ui/markdown v0.2.0
+	github.com/infodancer/web/account v0.1.0
 	github.com/jackc/pgx/v5 v5.9.2
 	github.com/matthewjhunter/go-embedding v0.6.3
 	github.com/pelletier/go-toml/v2 v2.3.1

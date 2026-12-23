@@ -147,3 +147,9 @@ WHERE source = $1 AND source_name = $2
 -- name: ReapExpired :execrows
 DELETE FROM search_documents
 WHERE deleted_at IS NOT NULL AND deleted_at < $1;
+
+-- name: PurgeDocument :execrows
+-- Remove a document and its chunks for good, whether or not it is live. The
+-- soft delete above keeps the text.
+DELETE FROM search_documents
+WHERE source = @source AND source_name = @source_name AND source_key = @source_key;

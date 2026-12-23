@@ -127,3 +127,7 @@ Local builds use the `infodancer` workspace `go.work` to resolve `go-embedding`,
 ## License
 
 Apache-2.0.
+
+## Deleting a user
+
+`search.Deleter` is one step of a [`deletion.Run`](https://pkg.go.dev/github.com/infodancer/web/account/deletion), for a source whose `ExternalID` is a user id, such as profiles. `Module.Delete` hides a document and keeps its text; this removes the row and its chunks.

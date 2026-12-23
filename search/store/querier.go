@@ -40,6 +40,9 @@ type Querier interface {
 	// Reconcile diffs this against the keys it was handed to find the absent set.
 	//
 	ListLiveSourceKeys(ctx context.Context, arg ListLiveSourceKeysParams) ([]string, error)
+	// Remove a document and its chunks for good, whether or not it is live. The
+	// soft delete above keeps the text.
+	PurgeDocument(ctx context.Context, arg PurgeDocumentParams) (int64, error)
 	// ReapExpired hard-deletes documents soft-deleted before the cutoff, reclaiming
 	// their rows (and, once embeddings land, their chunks via ON DELETE CASCADE).
 	// The cutoff is now() - retention, computed by the caller.
