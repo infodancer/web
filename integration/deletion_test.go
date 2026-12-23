@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -18,9 +19,11 @@ import (
 	"github.com/infodancer/web/blog/bloguser"
 	"github.com/infodancer/web/claim"
 	"github.com/infodancer/web/faq"
+	"github.com/infodancer/web/media"
 	"github.com/infodancer/web/notify"
 	"github.com/infodancer/web/profile"
 	"github.com/infodancer/web/profile/store"
+	"github.com/infodancer/web/search"
 )
 
 // The user under test. Each value is distinctive, so finding one anywhere in the
@@ -43,6 +46,7 @@ func TestDeleteUserEverywhere(t *testing.T) {
 	for _, table := range []string{
 		"profile_profiles", "apitoken_tokens", "claim_invitations", "faq_users", "blog_authors",
 		"notify_events", "notify_user_notifications", "notify_admin_cursors", "host_users",
+		"search_documents", "media_objects",
 	} {
 		if !strings.Contains(strings.Join(before, "\n"), table+".") {
 			t.Errorf("the setup put nothing about the user in %s, so this test does not cover it", table)
@@ -60,6 +64,9 @@ func TestDeleteUserEverywhere(t *testing.T) {
 		{Name: "faq", Deleter: faq.Deleter{}},
 		{Name: "blog", Deleter: blog.Deleter{}},
 		{Name: "notify", Deleter: notify.Deleter{}},
+		{Name: "search", Deleter: search.Deleter{Source: "site", SourceName: "profiles"}},
+		// After profile, so the user's own avatar link no longer counts.
+		{Name: "media", Deleter: media.Deleter{Category: "avatar", InUse: avatarInUse}},
 		{Name: "users", Deleter: hostRow},
 	}
 
@@ -88,6 +95,7 @@ func TestDeleteUserEverywhere(t *testing.T) {
 
 	// What other people rely on is still there.
 	for query, want := range map[string]int{
+		`SELECT count(*) FROM media_blobs`:                                 0,
 		`SELECT count(*) FROM host_users`:                                  1,
 		`SELECT count(*) FROM profile_profiles`:                            1,
 		`SELECT count(*) FROM faq_questions`:                               1,
@@ -104,6 +112,12 @@ func TestDeleteUserEverywhere(t *testing.T) {
 			t.Errorf("%s = %d, want %d", query, n, want)
 		}
 	}
+}
+
+// avatarInUse is what a host supplies: does anyone's profile show this image?
+func avatarInUse(ctx context.Context, tx pgx.Tx, hash string) (used bool, err error) {
+	err = tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM profile_profiles WHERE position($1 in avatar_url) > 0)`, hash).Scan(&used)
+	return used, err
 }
 
 func populate(t *testing.T, pool *pgxpool.Pool) {
@@ -125,6 +139,17 @@ func populate(t *testing.T, pool *pgxpool.Pool) {
 		_, err := profiles.Store().Upsert(ctx, store.UpsertParams{UserKey: id, DisplayName: name})
 		must(err)
 	}
+
+	must(media.Migrate(ctx, pool))
+	objects := media.NewStore(pool)
+	must(media.NewPostgresBlobStore(pool).Put(ctx, "avatar", "face", "image/png", []byte("face")))
+	must(objects.Put(ctx, media.ObjectMeta{Category: "avatar", Hash: "face", ContentType: "image/png", Subject: goneID, CreatedAt: time.Now()}))
+	must(profiles.Store().SetAvatarURL(ctx, goneID, "/media/avatar/face.png"))
+
+	index, err := search.New(search.Config{DB: pool, IndexerDB: pool, AutoMigrate: true})
+	must(err)
+	_, err = index.Index(ctx, search.IngestDocument{Source: "site", SourceName: "profiles", ExternalID: goneID, URL: "/p", Title: goneName, Body: "bio"})
+	must(err)
 
 	tokens, err := apitoken.New(apitoken.Config{DB: pool, AutoMigrate: true, Prefix: "tst_", Scopes: []apitoken.Scope{{Name: "read"}}})
 	must(err)
