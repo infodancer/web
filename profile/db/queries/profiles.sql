@@ -35,3 +35,6 @@ WHERE user_key = $1;
 UPDATE profile_profiles
 SET avatar_url = $2, updated_at = now()
 WHERE user_key = $1;
+
+-- name: DeleteProfile :execrows
+DELETE FROM profile_profiles WHERE user_key = $1;
