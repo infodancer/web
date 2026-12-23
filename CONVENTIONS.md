@@ -65,6 +65,16 @@ and mount path from the host.
   `MarkFailed`), so it pulls in no driver and is tested with an in-memory fake.
   The concrete `*Store` satisfies the interface, so call sites are unchanged.
 
+## Users
+
+- **One user id.** A component refers to a user by `account.UserID`, the host's
+  own opaque id, and by nothing else. No issuer and subject, no email address as
+  a key, no hash of either: those live in the host's users table and change
+  without warning.
+- **Every component that stores user data implements `deletion.Deleter`**, so a
+  site can remove a user from all of them in one transaction. Its README says
+  what is deleted and what is kept without its author.
+
 ## Security
 
 - Untrusted, user-authored content is sanitized through `infodancer/ui/markdown`
