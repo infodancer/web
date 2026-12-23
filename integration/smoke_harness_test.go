@@ -13,6 +13,7 @@ import (
 	smoke "github.com/infodancer/smoke"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/infodancer/web/account"
 	blog "github.com/infodancer/web/blog"
 	contacthandler "github.com/infodancer/web/contact/handler"
 	"github.com/infodancer/web/contact/submissions"
@@ -173,8 +174,8 @@ func mountNotify(t *testing.T, ctx context.Context, pool *pgxpool.Pool, mux *htt
 	h, err := admin.New(admin.Config{
 		Store:    notify.NewStore(pool),
 		BasePath: "/notify-admin",
-		Resolver: admin.ResolverFunc(func(*http.Request) (notify.Identity, bool) {
-			return notify.Identity{Issuer: "test", Subject: "admin", Label: "admin"}, true
+		Resolver: admin.ResolverFunc(func(*http.Request) (account.UserID, bool) {
+			return "admin", true
 		}),
 	})
 	if err != nil {
