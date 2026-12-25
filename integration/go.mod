@@ -31,7 +31,7 @@ require (
 	github.com/infodancer/web/notify v0.0.0-00010101000000-000000000000
 	github.com/infodancer/web/profile v0.0.0-00010101000000-000000000000
 	github.com/infodancer/web/search v0.0.0-00010101000000-000000000000
-	github.com/jackc/pgx/v5 v5.11.0
+	github.com/jackc/pgx/v5 v5.13.0
 )
 
 require (
@@ -69,7 +69,7 @@ require (
 	github.com/infodancer/web/timeline v0.0.0-00010101000000-000000000000
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect
-	github.com/jackc/puddle/v2 v2.2.2 // indirect
+	github.com/jackc/puddle/v2 v2.2.3 // indirect
 	github.com/mfridman/interpolate v0.0.2 // indirect
 	github.com/pressly/goose/v3 v3.28.0 // indirect
 	github.com/sethvargo/go-retry v0.4.0 // indirect
