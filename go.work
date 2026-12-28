@@ -22,4 +22,5 @@ use (
 	./search
 	./sitemap
 	./timeline
+	./verifygate
 )
