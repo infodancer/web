@@ -22,6 +22,9 @@ const (
 // actionTimeout bounds one action or one expectation. A test shortens it.
 var actionTimeout = 20 * time.Second
 
+// launchOptions are added to every launch. Only this package's tests set them.
+var launchOptions []chromedp.ExecAllocatorOption
+
 // browser is one Chrome process. Each page it opens has a private profile, so
 // two pages are two people as far as cookies go.
 type browser struct {
@@ -35,6 +38,7 @@ func launch(ctx context.Context, headed bool) (*browser, error) {
 	if headed {
 		opts = append(opts, chromedp.VisibleWindow)
 	}
+	opts = append(opts, launchOptions...)
 	allocCtx, stopAlloc := chromedp.NewExecAllocator(ctx, opts...)
 	bctx, stopBrowser := chromedp.NewContext(allocCtx)
 	b := &browser{ctx: bctx, close: func() { stopBrowser(); stopAlloc() }}

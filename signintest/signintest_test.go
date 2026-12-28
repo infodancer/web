@@ -10,7 +10,19 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
 )
+
+// CI runners commonly forbid the unprivileged namespaces Chrome's sandbox is
+// built from, and Chrome then refuses to start. These tests only load pages
+// from the stand-in on this machine, so they can go without it there. The
+// switch is in a test file because a live run must not have one.
+func init() {
+	if os.Getenv("CI") != "" {
+		launchOptions = append(launchOptions, chromedp.NoSandbox)
+	}
+}
 
 // needChrome skips a test on a machine with no Chrome to drive. One that is
 // installed but does not start is a failure, not a skip.

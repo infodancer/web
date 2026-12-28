@@ -70,4 +70,4 @@ A register page guarded by a challenge for automated browsers stops this one too
 
 ## Tests
 
-`go test ./...` runs the whole scenario in headless Chrome against a small stand-in provider and site. It touches no real deployment. Those tests are skipped where Chrome is not installed.
+`go test ./...` runs the whole scenario in headless Chrome against a small stand-in provider and site. It touches no real deployment. Those tests are skipped where Chrome is not installed. Where `CI` is set they run Chrome without its sandbox, which many runners do not allow; a live run always keeps it.
